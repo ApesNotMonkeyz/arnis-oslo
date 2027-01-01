@@ -1823,8 +1823,8 @@ fn apply_mode_defaults(args: &mut Args) {
     if args.mode.is_clean_blueprint() {
         // Suppress decoration even if the saved settings or CLI ask for it.
         args.canopy_height = false;
-        args.rocks = false;
-        args.bushes = false;
+        args.scatter.rocks = false;
+        args.scatter.bushes = false;
         args.lidar = false;
         args.winter = false;
         args.christmas = ChristmasMode::Off;
@@ -3301,7 +3301,7 @@ mod tests {
         apply_body_defaults(&mut args);
         assert!(args.terrain() && !args.skip_objects() && args.buildings);
         assert!(!args.use_3d && !args.interior && !args.building_facades);
-        assert!(!args.canopy_height && !args.rocks && !args.bushes && !args.lidar);
+        assert!(!args.canopy_height && !args.scatter.rocks && !args.scatter.bushes && !args.lidar);
         assert!(!args.winter && !args.post_apocalyptic && !args.traffic_lights);
         assert!(!args.signage.enabled() && !args.moving_vehicles && !args.pedestrians);
     }

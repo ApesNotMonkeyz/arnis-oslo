@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: oslo-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -21,7 +25,7 @@ jobs:
       - name: Test GUI generation options
         run: node tests/gui/generation-options.mjs
       - name: Test clean blueprint mode
-        run: cargo test --release --locked clean_blueprint
+        run: cargo test --release --locked --target x86_64-pc-windows-msvc --bin arnis clean_blueprint
       - name: Build Windows executable
         run: cargo build --release --locked --target x86_64-pc-windows-msvc
       - name: Upload unsigned executable

@@ -1,4 +1,4 @@
-use crate::args::{Args, GenerationMode};
+use crate::args::Args;
 use crate::block_definitions::*;
 use crate::bresenham::bresenham_line;
 use crate::coordinate_system::cartesian::XZBBox;
