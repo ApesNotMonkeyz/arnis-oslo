@@ -56,6 +56,8 @@ for (const key of ['clean', 'fields', 'details', 'walls', 'treePack', 'christmas
   assert.equal(cleanBlueprint[key], 'reason_clean_blueprint', key);
 }
 
+assert.deepEqual(limits({ mode: 'clean-blueprint-slopes' }), cleanBlueprint);
+
 const noBuildings = limits({ buildings: false });
 assert.equal(noBuildings.footprints, 'reason_buildings');
 assert.equal(noBuildings.walls, 'reason_buildings');

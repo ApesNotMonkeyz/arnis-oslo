@@ -32,7 +32,7 @@ pub fn retain_for_mode(
     if !buildings
         || matches!(
             mode,
-            GenerationMode::TerrainOnly | GenerationMode::Blueprint | GenerationMode::CleanBlueprint
+            GenerationMode::TerrainOnly | GenerationMode::Blueprint | GenerationMode::CleanBlueprint | GenerationMode::CleanBlueprintSlopes
         )
     {
         elements.retain(|e| kept_for_mode(e, mode, buildings));
@@ -45,7 +45,7 @@ pub fn kept_for_mode(element: &ProcessedElement, mode: GenerationMode, buildings
         && match mode {
             GenerationMode::TerrainOnly => is_terrain_feature(element),
             GenerationMode::Blueprint => is_blueprint_feature(element),
-            GenerationMode::CleanBlueprint => is_clean_blueprint_feature(element),
+            GenerationMode::CleanBlueprint | GenerationMode::CleanBlueprintSlopes => is_clean_blueprint_feature(element),
             GenerationMode::GeoTerrain | GenerationMode::GeoOnly => true,
         }
 }

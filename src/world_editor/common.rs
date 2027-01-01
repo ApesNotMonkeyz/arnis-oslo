@@ -3424,6 +3424,21 @@ mod to_section_tests {
     }
 
     #[test]
+    fn clean_blueprint_terrain_slopes_palette_has_mod_namespace() {
+        let slope = crate::block_definitions::terrain_slopes_block(
+            crate::block_definitions::GRASS_BLOCK, 5,
+        ).unwrap();
+        let item = make_palette_item(slope, None);
+        assert_eq!(item.name, "terrain_slopes:grass_slope");
+        let Some(Value::Compound(props)) = item.properties else {
+            panic!("slope palette is missing its properties");
+        };
+        assert_eq!(props.get("layers"), Some(&Value::String("5".into())));
+        assert_eq!(props.get("waterlogged"), Some(&Value::String("false".into())));
+        assert_eq!(props.get("snowy"), Some(&Value::String("false".into())));
+    }
+
+    #[test]
     fn slow_path_palette_matches_the_pre_optimization_reference() {
         for seed in 0..40u64 {
             let s = section_with_props(seed);

@@ -4607,7 +4607,7 @@ function pinWorldTerrain(terrain) {
     const saved = readOneWorldRestore()[id];
     // Moving from a flat world to terrain restores a compatible preference
     // outright. Only a personal Flat choice needs a temporary replacement.
-    pinControl(id, ['geo-terrain', 'blueprint', 'clean-blueprint', 'terrain-only'].includes(saved) ? null : 'geo-terrain');
+    pinControl(id, ['geo-terrain', 'blueprint', 'clean-blueprint', 'clean-blueprint-slopes', 'terrain-only'].includes(saved) ? null : 'geo-terrain');
   }
 }
 

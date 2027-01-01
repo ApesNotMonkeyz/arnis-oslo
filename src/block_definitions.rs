@@ -92,6 +92,54 @@ impl BlockWithProperties {
 
 /// The first id of the blocks a drawing names beyond the table; every table id lies below.
 pub const FIRST_DRAWN_ID: u16 = 0x8000;
+
+// Each material has seven partial-height states (the full eighth remains vanilla).
+// A reserved, non-overlapping id range keeps the state in the existing chunk palette,
+// avoiding a separate NBT allocation for every slope block.
+const FIRST_TERRAIN_SLOPE_ID: u16 = 0x4000;
+const TERRAIN_SLOPE_LAYERS: u16 = 7;
+const TERRAIN_SLOPE_MATERIALS: &[(Block, &str, bool)] = &[
+    (GRASS_BLOCK, "grass_slope", true),
+    (DIRT, "dirt_slope", false),
+    (COARSE_DIRT, "coarse_dirt_slope", false),
+    (PODZOL, "podzol_slope", true),
+    (MOSS_BLOCK, "moss_slope", false),
+    (STONE, "stone_slope", false),
+    (ANDESITE, "andesite_slope", false),
+    (DIORITE, "diorite_slope", false),
+    (GRANITE, "granite_slope", false),
+    (TUFF, "tuff_slope", false),
+    (CALCITE, "calcite_slope", false),
+    (COBBLESTONE, "cobblestone_slope", false),
+    (COBBLED_DEEPSLATE, "cobbled_deepslate_slope", false),
+    (DEEPSLATE, "deepslate_slope", false),
+    (MUD, "mud_slope", false),
+    (CLAY, "clay_slope", false),
+    (SAND, "sand_slope", false),
+    (RED_SAND, "red_sand_slope", false),
+    (SANDSTONE, "sandstone_slope", false),
+    (RED_SANDSTONE, "red_sandstone_slope", false),
+    (GRAVEL, "gravel_slope", false),
+    (MYCELIUM, "mycelium_slope", true),
+];
+
+fn terrain_slope_variant_index(id: u16) -> Option<(usize, u16)> {
+    let offset = id.checked_sub(FIRST_TERRAIN_SLOPE_ID)?;
+    let material = usize::from(offset / TERRAIN_SLOPE_LAYERS);
+    (material < TERRAIN_SLOPE_MATERIALS.len())
+        .then_some((material, offset % TERRAIN_SLOPE_LAYERS + 1))
+}
+
+/// Countered's Terrain Slopes v1.0.1 uses layers=1..8 and waterlogged.
+/// Grass/podzol/mycelium also use snowy. Do not approximate unsupported materials.
+pub(crate) fn terrain_slopes_block(base: Block, layers: u8) -> Option<Block> {
+    if !(1..=7).contains(&layers) {
+        return None;
+    }
+    let material = TERRAIN_SLOPE_MATERIALS.iter().position(|(b, _, _)| *b == base)?;
+    Some(Block::new(FIRST_TERRAIN_SLOPE_ID
+        + material as u16 * TERRAIN_SLOPE_LAYERS + u16::from(layers) - 1))
+}
 /// Most blocks beyond the table one process names.
 const MAX_DRAWN: usize = 4096;
 static DRAWN: std::sync::RwLock<Vec<&'static str>> = std::sync::RwLock::new(Vec::new());
@@ -150,7 +198,11 @@ impl Block {
 
     #[inline(always)]
     pub fn namespace(&self) -> &str {
-        "minecraft"
+        if terrain_slope_variant_index(self.id).is_some() {
+            "terrain_slopes"
+        } else {
+            "minecraft"
+        }
     }
 
     pub fn name(&self) -> &str {
@@ -159,6 +211,9 @@ impl Block {
 
     /// Non-panicking variant of `name` (None for unassigned ids).
     pub fn try_name(&self) -> Option<&str> {
+        if let Some((material, _)) = terrain_slope_variant_index(self.id) {
+            return Some(TERRAIN_SLOPE_MATERIALS[material].1);
+        }
         Some(match self.id {
             0 => "mangrove_log",
             1 => "air",
@@ -695,6 +750,15 @@ impl Block {
     }
 
     pub fn properties(&self) -> Option<Value> {
+        if let Some((material, layers)) = terrain_slope_variant_index(self.id) {
+            let mut map = HashMap::new();
+            map.insert("layers".to_string(), Value::String(layers.to_string()));
+            map.insert("waterlogged".to_string(), Value::String("false".to_string()));
+            if TERRAIN_SLOPE_MATERIALS[material].2 {
+                map.insert("snowy".to_string(), Value::String("false".to_string()));
+            }
+            return Some(Value::Compound(map));
+        }
         match self.id {
             3 => Some(Value::Compound({
                 let mut map: HashMap<String, Value> = HashMap::new();
@@ -2406,6 +2470,29 @@ mod material_tests {
         let c = flip(StairFacing::North, StairShape::OuterLeft);
         let d = flip(StairFacing::South, StairShape::Straight);
         assert!(!Arc::ptr_eq(&a, &c) && !Arc::ptr_eq(&a, &d));
+    }
+
+    #[test]
+    fn clean_blueprint_terrain_slopes_block_states_are_namespaced() {
+        for (base, name, snowy) in TERRAIN_SLOPE_MATERIALS {
+            for layers in 1..=7 {
+                let block = terrain_slopes_block(*base, layers).unwrap();
+                assert_eq!(block.namespace(), "terrain_slopes");
+                assert_eq!(block.name(), *name);
+                assert_eq!(Block::from_raw_id(block.id()), block);
+                assert!(!block.beyond_table());
+                let Some(Value::Compound(props)) = block.properties() else {
+                    panic!("missing slope properties");
+                };
+                assert_eq!(props.get("layers"), Some(&Value::String(layers.to_string())));
+                assert_eq!(props.get("waterlogged"), Some(&Value::String("false".into())));
+                assert_eq!(props.contains_key("snowy"), *snowy);
+            }
+        }
+        assert!(terrain_slopes_block(GRASS_BLOCK, 0).is_none());
+        assert!(terrain_slopes_block(GRASS_BLOCK, 8).is_none());
+        assert!(terrain_slopes_block(BLACK_CONCRETE, 4).is_none());
+        assert_eq!(GRASS_BLOCK.namespace(), "minecraft");
     }
 
     #[test]

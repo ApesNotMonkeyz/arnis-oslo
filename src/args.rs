@@ -1323,6 +1323,8 @@ pub enum GenerationMode {
     Blueprint,
     /// Real terrain, water, transport and building outlines, without vegetation or decoration
     CleanBlueprint,
+    /// Clean Blueprint with eighth-block terrain from Countered's Terrain Slopes (Java 1.21.1)
+    CleanBlueprintSlopes,
 }
 
 impl GenerationMode {
@@ -1341,13 +1343,17 @@ impl GenerationMode {
         <Self as clap::ValueEnum>::from_str(name, true).unwrap_or_default()
     }
 
-    /// Both blueprint modes draw outlines rather than complete buildings.
+    /// Blueprint modes draw outlines rather than complete buildings.
     pub fn is_blueprint(self) -> bool {
-        matches!(self, Self::Blueprint | Self::CleanBlueprint)
+        matches!(self, Self::Blueprint | Self::CleanBlueprint | Self::CleanBlueprintSlopes)
     }
 
     pub fn is_clean_blueprint(self) -> bool {
-        self == Self::CleanBlueprint
+        matches!(self, Self::CleanBlueprint | Self::CleanBlueprintSlopes)
+    }
+
+    pub fn terrain_slopes(self) -> bool {
+        self == Self::CleanBlueprintSlopes
     }
 
     /// Whether built-up land and fields in the land cover turn back into natural cover. A
@@ -1355,7 +1361,7 @@ impl GenerationMode {
     pub fn natural_land_cover(self) -> bool {
         matches!(
             self,
-            GenerationMode::TerrainOnly | GenerationMode::Blueprint | GenerationMode::CleanBlueprint
+            GenerationMode::TerrainOnly | GenerationMode::Blueprint | GenerationMode::CleanBlueprint | GenerationMode::CleanBlueprintSlopes
         )
     }
 }
@@ -1810,6 +1816,20 @@ pub fn apply_body_defaults(args: &mut Args) {
 /// A blueprint shows where buildings stand, not what they look like, so whatever
 /// dresses a building or stands in for one is off, and so is street furniture.
 fn apply_mode_defaults(args: &mut Args) {
+    // This integration targets the registry in Terrain Slopes v1.0.1 for Minecraft 1.21.1.
+    // Never export modded Java blocks into another world format or data version.
+    if args.mode.terrain_slopes()
+        && (!args.java() || args.mc_version != JavaVersion::V1_21_1)
+    {
+        eprintln!("Terrain Slopes requires Java 1.21.1; using ordinary Clean Blueprint.");
+        args.mode = GenerationMode::CleanBlueprint;
+    }
+    if args.mode.terrain_slopes() {
+        // The optional LOD exporters have vanilla-only palettes. Let Minecraft's
+        // LOD mods read the actual modded chunks instead.
+        args.voxy_lod = false;
+        args.dh_lod = false;
+    }
     if !args.mode.is_blueprint() {
         return;
     }
@@ -3304,6 +3324,24 @@ mod tests {
         assert!(!args.canopy_height && !args.scatter.rocks && !args.scatter.bushes && !args.lidar);
         assert!(!args.winter && !args.post_apocalyptic && !args.traffic_lights);
         assert!(!args.signage.enabled() && !args.moving_vehicles && !args.pedestrians);
+    }
+
+    #[test]
+    fn clean_blueprint_terrain_slopes_mode_is_opt_in_and_java_only() {
+        let parse = |extra: &[&str]| {
+            let mut cmd = vec!["arnis", "--output-dir", "out", "--bbox", "1,2,3,4"];
+            cmd.extend_from_slice(extra);
+            let mut args = Args::parse_from(cmd.iter());
+            apply_body_defaults(&mut args);
+            args
+        };
+        let layered = parse(&["--mode", "clean-blueprint-slopes", "--mc-version", "1.21.1"]);
+        assert!(layered.mode.terrain_slopes() && layered.mode.is_clean_blueprint());
+        assert!(layered.mode.is_blueprint() && layered.mode.natural_land_cover());
+        assert!(!layered.canopy_height && !layered.scatter.bushes && !layered.scatter.rocks);
+        assert!(!layered.voxy_lod && !layered.dh_lod);
+        assert!(!parse(&["--mode", "clean-blueprint", "--mc-version", "1.21.1"]).mode.terrain_slopes());
+        assert!(!parse(&["--mode", "clean-blueprint-slopes", "--mc-version", "1.21.4"]).mode.terrain_slopes());
     }
 
     #[test]

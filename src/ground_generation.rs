@@ -378,6 +378,7 @@ pub fn generate_ground_region(
     let tree_spacing = editor.tree_slot_spacing();
     let tree_pack = editor.tree_pack();
     let terrain_enabled = ground.elevation_enabled;
+    let layered_terrain = terrain_enabled && args.java() && args.mode.terrain_slopes();
     let has_survey = ground.has_survey();
     let garden_reach = GardenReach::at(args.scale);
 
@@ -2023,6 +2024,14 @@ pub fn generate_ground_region(
                             true, // skip_existing: don't overwrite blocks placed by element processing
                         );
                     }
+                    // Fractional terrain is a final surface pass. All mapped objects and
+                    // underground sealing have already used the unchanged integer terrain.
+                    if layered_terrain && slope_f <= 6.0 {
+                        place_terrain_slope(
+                            editor, ground, coord, x, z, ground_y,
+                            building_footprints, tunnel_footprint, bridge_surface,
+                        );
+                    }
                     bedrock[(z & 15) as usize] |= 1 << (x & 15);
 
                     water_memo.forget(x, z);
@@ -2062,6 +2071,146 @@ pub fn generate_ground_region(
 
     ground_pb.inc(block_counter % batch_size);
     ground_pb.finish();
+}
+
+/// The DEM level identifies the normal surface block's Y. Its exposed top is
+/// one block higher; quantize that top to eighths instead of rounding to whole blocks.
+/// Euclidean division keeps the same behavior below Y=0. Whole-block tops stay vanilla.
+fn terrain_slopes_layer(exact_level: f64, ground_y: i32) -> Option<(i32, u8)> {
+    if !exact_level.is_finite() || exact_level.round() as i32 != ground_y {
+        return None;
+    }
+    let eighths = ((exact_level + 1.0) * 8.0).round() as i32;
+    let y = eighths.div_euclid(8);
+    let layers = eighths.rem_euclid(8) as u8;
+    (layers != 0 && (y == ground_y || y == ground_y + 1)).then_some((y, layers))
+}
+
+/// Write only dry, unoccupied natural terrain within the owning tile. A one-block
+/// buffer leaves road grading, rail structures, building foundations, water edges
+/// and mapped paths unchanged. Steep ground is left to the original rock/cliff pass.
+#[allow(clippy::too_many_arguments)]
+fn place_terrain_slope(
+    editor: &mut WorldEditor<'_>,
+    ground: &Ground,
+    coord: XZPoint,
+    x: i32,
+    z: i32,
+    ground_y: i32,
+    building_footprints: &BuildingFootprintBitmap,
+    tunnel_footprint: &BuildingFootprintBitmap,
+    bridge_surface: &BridgeSurfaceMap,
+) {
+    if !editor.owns(x, z) {
+        return;
+    }
+    let Some((layer_y, layers)) = terrain_slopes_layer(ground.level_exact(coord), ground_y) else {
+        return;
+    };
+    let Some(surface) = editor.get_block_absolute(x, ground_y, z) else {
+        return;
+    };
+    let Some(layer) = crate::block_definitions::terrain_slopes_block(surface, layers) else {
+        return;
+    };
+    // A rail, outline, curb, snow or any other block above the surface must remain.
+    if editor.block_exists_absolute(x, ground_y + 1, z)
+        || !editor.block_exists_absolute(x, ground_y - 1, z)
+    {
+        return;
+    }
+    for dx in -1..=1 {
+        for dz in -1..=1 {
+            let (nx, nz) = (x + dx, z + dz);
+            if building_footprints.contains(nx, nz)
+                || tunnel_footprint.contains(nx, nz)
+                || bridge_surface.contains(nx, nz)
+                || editor.surface_is_sealed(nx, nz)
+                || editor.on_carriageway(nx, nz)
+                || editor.on_mapped_path(nx, nz)
+                || editor.on_pedestrian_street(nx, nz)
+                || editor.on_sunk_street(nx, nz)
+                || editor.is_barrier(nx, nz)
+                || editor.is_mapped_water(nx, nz)
+            {
+                return;
+            }
+            let neighbor_y = editor.get_ground_level(nx, nz);
+            // Do not change the edge of a cliff or a river which was carved separately.
+            if (neighbor_y - ground_y).abs() > 1
+                || editor.get_block_absolute(nx, neighbor_y, nz) == Some(WATER)
+            {
+                return;
+            }
+        }
+    }
+    if layer_y == ground_y {
+        editor.set_block_absolute(layer, x, layer_y, z, Some(&[surface]), None);
+    } else {
+        editor.set_block_if_absent_absolute(layer, x, layer_y, z);
+    }
+}
+
+#[cfg(test)]
+mod terrain_slopes_tests {
+    use super::terrain_slopes_layer;
+
+    #[test]
+    fn clean_blueprint_terrain_slopes_write_only_unclaimed_surface() {
+        use super::*;
+        use crate::floodfill_cache::CoordinateBitmap;
+        use crate::element_processing::building_test_support::test_editor;
+        use std::sync::Arc;
+
+        let bbox = XZBBox::rect_from_min_max(0, 0, 7, 7).unwrap();
+        let ground = Ground::new_elevation_test(vec![vec![0.375; 8]; 8], 8, 8);
+        let mut editor = test_editor(&bbox);
+        editor.set_ground(Arc::new(ground.clone()));
+        let mut buildings = CoordinateBitmap::new(&bbox);
+        buildings.set(4, 4);
+        let mut roads = CoordinateBitmap::new(&bbox);
+        roads.set(6, 2);
+        editor.set_carriageway(Arc::new(roads));
+        let tunnels = CoordinateBitmap::new_empty();
+        let bridges = BridgeSurfaceMap::empty();
+
+        for x in 0..=7 {
+            for z in 0..=7 {
+                editor.set_block_absolute(DIRT, x, -1, z, None, None);
+                editor.set_block_absolute(GRASS_BLOCK, x, 0, z, None, None);
+            }
+        }
+        // Actual water, even if the DEM doesn't mark it.
+        editor.set_block_absolute(WATER, 6, 6, Some(&[GRASS_BLOCK]), None);
+        for (x, z) in [(1, 1), (3, 3), (5, 2), (5, 6)] {
+            place_terrain_slope(
+                &mut editor, &ground, XZPoint::new(x, z), x, z, 0,
+                &buildings, &tunnels, &bridges,
+            );
+        }
+        let expected = crate::block_definitions::terrain_slopes_block(GRASS_BLOCK, 3).unwrap();
+        assert_eq!(editor.get_block_absolute(1, 1, 1), Some(expected));
+        for (x, z) in [(3, 3), (5, 2), (5, 6)] {
+            assert_eq!(editor.get_block_absolute(x, 0, z), Some(GRASS_BLOCK));
+            assert!(!editor.block_exists_absolute(x, 1, z));
+        }
+        assert_eq!(editor.get_block_absolute(6, 0, 6), Some(WATER));
+    }
+
+    #[test]
+    fn clean_blueprint_terrain_slopes_preserve_elevation_datum() {
+        assert_eq!(terrain_slopes_layer(10.0, 10), None);
+        assert_eq!(terrain_slopes_layer(10.125, 10), Some((11, 1)));
+        assert_eq!(terrain_slopes_layer(10.375, 10), Some((11, 3)));
+        assert_eq!(terrain_slopes_layer(10.5, 11), Some((11, 4)));
+        assert_eq!(terrain_slopes_layer(10.875, 11), Some((11, 7)));
+        assert_eq!(terrain_slopes_layer(-61.625, -62), Some((-61, 3)));
+        assert_eq!(terrain_slopes_layer(-61.5, -62), Some((-61, 4)));
+        assert_eq!(terrain_slopes_layer(-61.125, -61), Some((-61, 7)));
+        assert_eq!(terrain_slopes_layer(-62.0, -62), None);
+        assert_eq!(terrain_slopes_layer(10.3, 11), None); // road grade override
+        assert_eq!(terrain_slopes_layer(f64::NAN, 10), None);
+    }
 }
 
 /// How far a garden looks around it, in blocks at the run's scale.

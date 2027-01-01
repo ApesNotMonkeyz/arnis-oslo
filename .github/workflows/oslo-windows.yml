@@ -1,8 +1,8 @@
-name: Build Oslo Clean Blueprint (Windows)
+name: Build Oslo Terrain Slopes (Windows)
 
 on:
   push:
-    branches: [clean-blueprint]
+    branches: [terrain-slopes]
   workflow_dispatch:
 
 permissions:
@@ -31,6 +31,6 @@ jobs:
       - name: Upload unsigned executable
         uses: actions/upload-artifact@v7
         with:
-          name: arnis-oslo-windows
+          name: arnis-oslo-terrain-slopes-windows
           path: target/x86_64-pc-windows-msvc/release/arnis.exe
           if-no-files-found: error
