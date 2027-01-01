@@ -1,0 +1,32 @@
+name: Build Oslo Clean Blueprint (Windows)
+
+on:
+  push:
+    branches: [clean-blueprint]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-arnis-linux
+        with:
+          rust-targets: x86_64-pc-windows-msvc
+          cache: "false"
+      - name: Test GUI generation options
+        run: node tests/gui/generation-options.mjs
+      - name: Test clean blueprint mode
+        run: cargo test --release --locked clean_blueprint
+      - name: Build Windows executable
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+      - name: Upload unsigned executable
+        uses: actions/upload-artifact@v7
+        with:
+          name: arnis-oslo-windows
+          path: target/x86_64-pc-windows-msvc/release/arnis.exe
+          if-no-files-found: error

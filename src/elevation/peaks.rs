@@ -92,7 +92,7 @@ impl TerrainHints {
             tall_models: {
                 let mut models = if args.use_3d
                     && !args.skip_objects()
-                    && args.mode != crate::args::GenerationMode::Blueprint
+                    && !args.mode.is_blueprint()
                 {
                     crate::models_3d::wikidata::tall_models_in(data, args.buildings)
                 } else {
@@ -173,7 +173,7 @@ impl TerrainHints {
 /// Even without buildings, towers, masts, tunnels and stations need room.
 fn wants_structures(args: &crate::args::Args) -> bool {
     !args.skip_objects()
-        && args.mode != crate::args::GenerationMode::Blueprint
+        && !args.mode.is_blueprint()
         && crate::ground::auto_height(args)
 }
 

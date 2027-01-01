@@ -1372,392 +1372,234 @@ pub fn generate_ground_region(
                             }
                             did_underfill = true;
 
-                            // Place vegetation from ESA land cover classification
-                            // Only if nothing was already placed above ground by OSM processing
-                            // and the ground block is a natural surface (not a road, building slab, etc.)
-                            // A road or pitch owns its column whatever block it ended up
-                            // with, and surface=dirt or surface=grass make the block check
-                            // below say "natural" on both.
-                            let sealed = editor.surface_is_sealed(x, z);
-                            // Podzol and moss come from the boreal and tundra palettes.
-                            let ground_is_natural = !sealed
-                                && editor.check_for_block_absolute(
-                                    x,
-                                    ground_y,
-                                    z,
-                                    Some(&[
-                                        GRASS_BLOCK,
-                                        COARSE_DIRT,
-                                        DIRT,
-                                        MUD,
-                                        FARMLAND,
-                                        PODZOL,
-                                        MOSS_BLOCK,
-                                    ]),
-                                    None,
-                                );
-                            // Trees can also grow through stone surfaces (urban tree cover)
-                            // A laid garden holds trees whatever ground its climate gives it.
-                            let ground_allows_trees = ground_is_natural
-                                || (garden_laid && !sealed)
-                                || (!sealed
+                            if !args.mode.is_clean_blueprint() {
+                                // Place vegetation from ESA land cover classification
+                                // Only if nothing was already placed above ground by OSM processing
+                                // and the ground block is a natural surface (not a road, building slab, etc.)
+                                // A road or pitch owns its column whatever block it ended up
+                                // with, and surface=dirt or surface=grass make the block check
+                                // below say "natural" on both.
+                                let sealed = editor.surface_is_sealed(x, z);
+                                // Podzol and moss come from the boreal and tundra palettes.
+                                let ground_is_natural = !sealed
                                     && editor.check_for_block_absolute(
                                         x,
                                         ground_y,
                                         z,
                                         Some(&[
-                                            SMOOTH_STONE,
-                                            STONE_BRICKS,
-                                            CRACKED_STONE_BRICKS,
-                                            ANDESITE,
-                                            LIGHT_GRAY_CONCRETE_POWDER,
+                                            GRASS_BLOCK,
+                                            COARSE_DIRT,
+                                            DIRT,
+                                            MUD,
+                                            FARMLAND,
+                                            PODZOL,
+                                            MOSS_BLOCK,
                                         ]),
                                         None,
-                                    ));
-                            // Where the canopy map reaches, it decides which columns get
-                            // trees on any class, and land cover keeps the surface and the
-                            // undergrowth. Its roll uses its own hash, so turning the option
-                            // off leaves every other draw untouched.
-                            let (canopy_covered, canopy_tree) = if has_canopy && has_land_cover {
-                                canopy_verdict(
-                                    ground,
-                                    x,
-                                    z,
-                                    xzbbox.min_x(),
-                                    xzbbox.min_z(),
-                                    tree_spacing,
-                                    tree_pack.as_deref(),
-                                    args.scale,
-                                )
-                            } else {
-                                (false, false)
-                            };
-                            // Measured hedges, bushes, beds and fences, before the trees.
-                            // A mapped hedge, fence or wall next to the column is the
-                            // same one, already drawn.
-                            if let Some(cell) = survey_owned {
-                                let linear = matches!(
-                                    cell.kind,
-                                    crate::survey::Kind::Hedge | crate::survey::Kind::Fence
-                                );
-                                let mapped_beside = linear
-                                    && (-1..=1).any(|dx| {
-                                        (-1..=1).any(|dz| editor.is_barrier(x + dx, z + dz))
-                                    });
-                                if !mapped_beside {
-                                    crate::survey::place::place_objects(
-                                        editor, cell, x, ground_y, z,
                                     );
-                                }
-                            }
-                            // Over measured ground a canopy tree grows only where the
-                            // laser saw one, never on a lawn or a terrace it saw bare.
-                            let survey_allows_tree = survey_owned.is_none_or(|c| {
-                                c.kind == crate::survey::Kind::Tree
-                                    || (-1..=1).any(|dx| {
-                                        (-1..=1).any(|dz| {
-                                            ground
-                                                .survey_cell(XZPoint::new(
-                                                    coord.x + dx,
-                                                    coord.z + dz,
-                                                ))
-                                                .is_some_and(|n| {
-                                                    n.kind == crate::survey::Kind::Tree
-                                                })
-                                        })
-                                    })
-                            });
-                            // Placed before the vegetation pass, whose own guard then sees
-                            // the trunk and leaves the column alone.
-                            if canopy_tree
-                                && survey_allows_tree
-                                && slope <= 4
-                                && ground_allows_trees
-                                && !tunnel_footprint.contains(x, z)
-                                && !editor.block_exists_absolute(x, ground_y + 1, z)
-                                && !editor.under_mapped_crown(x, z)
-                            {
-                                // A street tree stands in a pit of soil, not on the paving; the
-                                // paving comes back if no tree takes the pit.
-                                let paved = editor
-                                    .get_block_absolute(x, ground_y, z)
-                                    .filter(|b| SIDEWALK_PAVING.contains(b));
-                                if paved.is_some() {
-                                    editor.set_block_absolute(
-                                        COARSE_DIRT,
-                                        x,
-                                        ground_y,
-                                        z,
-                                        Some(SIDEWALK_PAVING),
-                                        None,
-                                    );
-                                }
-                                // A raised or lowered sidewalk moved its column off the ground level.
-                                tree::Tree::create_from_canopy(
-                                    editor,
-                                    (x, 1 + shift, z),
-                                    Some(building_footprints),
-                                    Some(bridge_surface),
-                                );
-                                if let Some(b) = paved {
-                                    if !editor.block_exists_absolute(x, ground_y + 1, z) {
-                                        editor.set_block_absolute(
-                                            b,
+                                // Trees can also grow through stone surfaces (urban tree cover)
+                                // A laid garden holds trees whatever ground its climate gives it.
+                                let ground_allows_trees = ground_is_natural
+                                    || (garden_laid && !sealed)
+                                    || (!sealed
+                                        && editor.check_for_block_absolute(
                                             x,
                                             ground_y,
                                             z,
-                                            Some(&[COARSE_DIRT]),
+                                            Some(&[
+                                                SMOOTH_STONE,
+                                                STONE_BRICKS,
+                                                CRACKED_STONE_BRICKS,
+                                                ANDESITE,
+                                                LIGHT_GRAY_CONCRETE_POWDER,
+                                            ]),
                                             None,
+                                        ));
+                                // Where the canopy map reaches, it decides which columns get
+                                // trees on any class, and land cover keeps the surface and the
+                                // undergrowth. Its roll uses its own hash, so turning the option
+                                // off leaves every other draw untouched.
+                                let (canopy_covered, canopy_tree) = if has_canopy && has_land_cover {
+                                    canopy_verdict(
+                                        ground,
+                                        x,
+                                        z,
+                                        xzbbox.min_x(),
+                                        xzbbox.min_z(),
+                                        tree_spacing,
+                                        tree_pack.as_deref(),
+                                        args.scale,
+                                    )
+                                } else {
+                                    (false, false)
+                                };
+                                // Measured hedges, bushes, beds and fences, before the trees.
+                                // A mapped hedge, fence or wall next to the column is the
+                                // same one, already drawn.
+                                if let Some(cell) = survey_owned {
+                                    let linear = matches!(
+                                        cell.kind,
+                                        crate::survey::Kind::Hedge | crate::survey::Kind::Fence
+                                    );
+                                    let mapped_beside = linear
+                                        && (-1..=1).any(|dx| {
+                                            (-1..=1).any(|dz| editor.is_barrier(x + dx, z + dz))
+                                        });
+                                    if !mapped_beside {
+                                        crate::survey::place::place_objects(
+                                            editor, cell, x, ground_y, z,
                                         );
                                     }
                                 }
-                            }
-                            if survey_owned.is_some_and(|c| c.kind == crate::survey::Kind::Lawn)
-                                && ground_is_natural
-                                && !editor.block_exists_absolute(x, ground_y + 1, z)
-                                && crate::survey::place::lawn_tuft(x, z)
-                            {
-                                // A mown lawn: a tuft here and there, flowers from the decoration pass.
-                                editor.set_block_absolute(GRASS, x, ground_y + 1, z, None, None);
-                            } else if has_land_cover
-                                && survey_owned.is_none()
-                                && !sealed
-                                && !editor.block_exists_absolute(x, ground_y + 1, z)
-                            {
-                                let cover = ground.cover_class(coord);
-                                let mut rng = crate::deterministic_rng::coord_rng(x, z, 0);
-                                // Worn coarse-dirt ground carries half the grass of a lawn.
-                                let worn = editor.check_for_block_absolute(
-                                    x,
-                                    ground_y,
-                                    z,
-                                    Some(&[COARSE_DIRT]),
-                                    None,
-                                );
-                                // A mown lawn keeps a short sward: no tall grass, no wild bushes.
-                                let mown = editor.is_lawn(x, z);
-                                let sward = climate_sward(climate)
-                                    * if worn { 0.5 } else { 1.0 }
-                                    * if mown { MOWN_SWARD } else { 1.0 };
-                                // Litter carries ferns alone; the sward under a crown thins out.
-                                let litter = floored
-                                    && editor.check_for_block_absolute(
-                                        x,
-                                        ground_y,
-                                        z,
-                                        Some(FOREST_LITTER),
-                                        None,
-                                    );
-                                let floor_mean = match (floored, litter) {
-                                    (_, true) => 0.08,
-                                    (true, false) => 0.15,
-                                    (false, _) => 0.4,
-                                };
-                                let forest_fern = |x: i32, z: i32| {
-                                    litter
-                                        || (land_cover::coord_hash(x ^ 0xFE, z ^ 0x4E) % 100) as f64
-                                            / 100.0
-                                            < forest_fern_share
-                                };
-
-                                match cover {
-                                    land_cover::LC_TREE_COVER
-                                        if slope <= 4
-                                            && ground_allows_trees
-                                            && !tunnel_footprint.contains(x, z) =>
-                                    {
-                                        // Micro trees cover ~5 blocks instead of ~80, so the
-                                        // normal rate would read as bare ground from altitude.
-                                        let tree_rate = if args.scale
-                                            < crate::element_processing::tree::MICRO_TREE_MAX_SCALE
-                                        {
-                                            4
-                                        } else {
-                                            30
-                                        };
-                                        let choice = rng.random_range(0..tree_rate);
-                                        if choice == 0
-                                            && !canopy_covered
-                                            && !editor.under_mapped_crown(x, z)
-                                        {
-                                            tree::Tree::create(
-                                                editor,
-                                                (x, 1 + shift, z),
-                                                Some(building_footprints),
-                                                Some(bridge_surface),
-                                            );
-                                        } else if ground_is_natural
-                                            && undergrowth_roll(
-                                                x,
-                                                z,
-                                                floor_mean * sward,
-                                                SALT_FOREST_FLOOR,
-                                            )
-                                        {
-                                            // Undergrowth only on natural surfaces. Flowers
-                                            // come in patches from the decoration pass.
-                                            let fern = forest_fern(x, z);
-                                            editor.set_block_absolute(
-                                                if fern { FERN } else { GRASS },
-                                                x,
-                                                ground_y + 1,
-                                                z,
-                                                None,
-                                                None,
-                                            );
-                                        }
-                                    }
-                                    // Meadow and scrub under a measured crown are forest floor.
-                                    land_cover::LC_GRASSLAND | land_cover::LC_SHRUBLAND
-                                        if floored && ground_is_natural =>
-                                    {
-                                        // Scrub keeps its wild bushes under the crowns.
-                                        if cover == land_cover::LC_SHRUBLAND
-                                            && rng.random_range(0..100) < 2
-                                        {
-                                            crate::element_processing::bush::place_bush(
-                                                editor,
-                                                x,
-                                                z,
-                                                crate::element_processing::bush::BushKind::Wild,
-                                            );
-                                        } else if undergrowth_roll(
-                                            x,
-                                            z,
-                                            floor_mean * sward,
-                                            SALT_FOREST_FLOOR,
-                                        ) {
-                                            editor.set_block_absolute(
-                                                if forest_fern(x, z) { FERN } else { GRASS },
-                                                x,
-                                                ground_y + 1,
-                                                z,
-                                                None,
-                                                None,
-                                            );
-                                        }
-                                    }
-                                    // A garden: a lawn with the odd tuft, flower and shrub.
-                                    land_cover::LC_BUILT_UP
-                                        if garden_laid && ground_is_natural && !mown =>
-                                    {
-                                        let roll = rng.random_range(0..1000);
-                                        if roll < 8 {
-                                            crate::ground_decoration::place_scattered_flower(
-                                                editor,
-                                                x,
-                                                z,
-                                                crate::ground_decoration::FlowerSetting::Garden,
-                                            );
-                                        } else if roll < 12 {
-                                            crate::element_processing::bush::place_bush(
-                                                editor,
-                                                x,
-                                                z,
-                                                crate::element_processing::bush::BushKind::Garden,
-                                            );
-                                        } else if undergrowth_roll(
-                                            x,
-                                            z,
-                                            0.06 * sward,
-                                            SALT_GARDEN_SWARD,
-                                        ) {
-                                            editor.set_block_absolute(
-                                                GRASS,
-                                                x,
-                                                ground_y + 1,
-                                                z,
-                                                None,
-                                                None,
-                                            );
-                                        }
-                                    }
-                                    land_cover::LC_SHRUBLAND if ground_is_natural => {
-                                        let choice = rng.random_range(0..100);
-                                        if choice < 2 && !mown {
-                                            crate::element_processing::bush::place_bush(
-                                                editor,
-                                                x,
-                                                z,
-                                                crate::element_processing::bush::BushKind::Wild,
-                                            );
-                                        } else if undergrowth_roll(
-                                            x,
-                                            z,
-                                            0.28 * sward,
-                                            SALT_SHRUB_FLOOR,
-                                        ) {
-                                            editor.set_block_absolute(
-                                                GRASS,
-                                                x,
-                                                ground_y + 1,
-                                                z,
-                                                None,
-                                                None,
-                                            );
-                                        }
-                                    }
-                                    // Short grass on grassland (~55%), thick in some
-                                    // stretches and thin in others, with tall grass
-                                    // gathered in its own stands.
-                                    land_cover::LC_GRASSLAND
-                                        if ground_is_natural
-                                            && undergrowth_roll(x, z, 0.55 * sward, SALT_SWARD) =>
-                                    {
-                                        let stand = patch_noise(x, z, 9, SALT_TALL_SWARD) > 0.8;
-                                        let tall_share = match (mown, stand) {
-                                            (true, _) => 0,
-                                            (false, true) => 35,
-                                            (false, false) => 4,
-                                        };
-                                        if rng.random_range(0..100) < tall_share {
-                                            editor.set_block_absolute(
-                                                TALL_GRASS_BOTTOM,
-                                                x,
-                                                ground_y + 1,
-                                                z,
-                                                None,
-                                                None,
-                                            );
-                                            editor.set_block_absolute(
-                                                TALL_GRASS_TOP,
-                                                x,
-                                                ground_y + 2,
-                                                z,
-                                                None,
-                                                None,
-                                            );
-                                        } else {
-                                            editor.set_block_absolute(
-                                                GRASS,
-                                                x,
-                                                ground_y + 1,
-                                                z,
-                                                None,
-                                                None,
-                                            );
-                                        }
-                                    }
-                                    land_cover::LC_CROPLAND if cropland.is_some() => {
-                                        if let Some((plot, top)) = cropland_plot {
-                                            if let Some(cover) = plot.cover(top, x, z) {
-                                                place_cover(editor, cover, x, ground_y, z);
-                                            }
-                                        }
-                                    }
-                                    land_cover::LC_CROPLAND
-                                        if editor.check_for_block_absolute(
+                                // Over measured ground a canopy tree grows only where the
+                                // laser saw one, never on a lawn or a terrace it saw bare.
+                                let survey_allows_tree = survey_owned.is_none_or(|c| {
+                                    c.kind == crate::survey::Kind::Tree
+                                        || (-1..=1).any(|dx| {
+                                            (-1..=1).any(|dz| {
+                                                ground
+                                                    .survey_cell(XZPoint::new(
+                                                        coord.x + dx,
+                                                        coord.z + dz,
+                                                    ))
+                                                    .is_some_and(|n| {
+                                                        n.kind == crate::survey::Kind::Tree
+                                                    })
+                                            })
+                                        })
+                                });
+                                // Placed before the vegetation pass, whose own guard then sees
+                                // the trunk and leaves the column alone.
+                                if canopy_tree
+                                    && survey_allows_tree
+                                    && slope <= 4
+                                    && ground_allows_trees
+                                    && !tunnel_footprint.contains(x, z)
+                                    && !editor.block_exists_absolute(x, ground_y + 1, z)
+                                    && !editor.under_mapped_crown(x, z)
+                                {
+                                    // A street tree stands in a pit of soil, not on the paving; the
+                                    // paving comes back if no tree takes the pit.
+                                    let paved = editor
+                                        .get_block_absolute(x, ground_y, z)
+                                        .filter(|b| SIDEWALK_PAVING.contains(b));
+                                    if paved.is_some() {
+                                        editor.set_block_absolute(
+                                            COARSE_DIRT,
                                             x,
                                             ground_y,
                                             z,
-                                            Some(&[FARMLAND]),
+                                            Some(SIDEWALK_PAVING),
                                             None,
-                                        ) =>
-                                    {
-                                        if rng.random_range(0..76) == 0 {
-                                            if rng.random_range(1..=10) <= 4 {
+                                        );
+                                    }
+                                    // A raised or lowered sidewalk moved its column off the ground level.
+                                    tree::Tree::create_from_canopy(
+                                        editor,
+                                        (x, 1 + shift, z),
+                                        Some(building_footprints),
+                                        Some(bridge_surface),
+                                    );
+                                    if let Some(b) = paved {
+                                        if !editor.block_exists_absolute(x, ground_y + 1, z) {
+                                            editor.set_block_absolute(
+                                                b,
+                                                x,
+                                                ground_y,
+                                                z,
+                                                Some(&[COARSE_DIRT]),
+                                                None,
+                                            );
+                                        }
+                                    }
+                                }
+                                if survey_owned.is_some_and(|c| c.kind == crate::survey::Kind::Lawn)
+                                    && ground_is_natural
+                                    && !editor.block_exists_absolute(x, ground_y + 1, z)
+                                    && crate::survey::place::lawn_tuft(x, z)
+                                {
+                                    // A mown lawn: a tuft here and there, flowers from the decoration pass.
+                                    editor.set_block_absolute(GRASS, x, ground_y + 1, z, None, None);
+                                } else if has_land_cover
+                                    && survey_owned.is_none()
+                                    && !sealed
+                                    && !editor.block_exists_absolute(x, ground_y + 1, z)
+                                {
+                                    let cover = ground.cover_class(coord);
+                                    let mut rng = crate::deterministic_rng::coord_rng(x, z, 0);
+                                    // Worn coarse-dirt ground carries half the grass of a lawn.
+                                    let worn = editor.check_for_block_absolute(
+                                        x,
+                                        ground_y,
+                                        z,
+                                        Some(&[COARSE_DIRT]),
+                                        None,
+                                    );
+                                    // A mown lawn keeps a short sward: no tall grass, no wild bushes.
+                                    let mown = editor.is_lawn(x, z);
+                                    let sward = climate_sward(climate)
+                                        * if worn { 0.5 } else { 1.0 }
+                                        * if mown { MOWN_SWARD } else { 1.0 };
+                                    // Litter carries ferns alone; the sward under a crown thins out.
+                                    let litter = floored
+                                        && editor.check_for_block_absolute(
+                                            x,
+                                            ground_y,
+                                            z,
+                                            Some(FOREST_LITTER),
+                                            None,
+                                        );
+                                    let floor_mean = match (floored, litter) {
+                                        (_, true) => 0.08,
+                                        (true, false) => 0.15,
+                                        (false, _) => 0.4,
+                                    };
+                                    let forest_fern = |x: i32, z: i32| {
+                                        litter
+                                            || (land_cover::coord_hash(x ^ 0xFE, z ^ 0x4E) % 100) as f64
+                                                / 100.0
+                                                < forest_fern_share
+                                    };
+
+                                    match cover {
+                                        land_cover::LC_TREE_COVER
+                                            if slope <= 4
+                                                && ground_allows_trees
+                                                && !tunnel_footprint.contains(x, z) =>
+                                        {
+                                            // Micro trees cover ~5 blocks instead of ~80, so the
+                                            // normal rate would read as bare ground from altitude.
+                                            let tree_rate = if args.scale
+                                                < crate::element_processing::tree::MICRO_TREE_MAX_SCALE
+                                            {
+                                                4
+                                            } else {
+                                                30
+                                            };
+                                            let choice = rng.random_range(0..tree_rate);
+                                            if choice == 0
+                                                && !canopy_covered
+                                                && !editor.under_mapped_crown(x, z)
+                                            {
+                                                tree::Tree::create(
+                                                    editor,
+                                                    (x, 1 + shift, z),
+                                                    Some(building_footprints),
+                                                    Some(bridge_surface),
+                                                );
+                                            } else if ground_is_natural
+                                                && undergrowth_roll(
+                                                    x,
+                                                    z,
+                                                    floor_mean * sward,
+                                                    SALT_FOREST_FLOOR,
+                                                )
+                                            {
+                                                // Undergrowth only on natural surfaces. Flowers
+                                                // come in patches from the decoration pass.
+                                                let fern = forest_fern(x, z);
                                                 editor.set_block_absolute(
-                                                    HAY_BALE,
+                                                    if fern { FERN } else { GRASS },
                                                     x,
                                                     ground_y + 1,
                                                     z,
@@ -1765,117 +1607,277 @@ pub fn generate_ground_region(
                                                     None,
                                                 );
                                             }
-                                        } else {
-                                            let crop =
-                                                [WHEAT, CARROTS, POTATOES][rng.random_range(0..3)];
-                                            editor.set_block_absolute(
-                                                crop,
-                                                x,
-                                                ground_y + 1,
-                                                z,
-                                                None,
-                                                None,
-                                            );
                                         }
-                                    }
-                                    land_cover::LC_WETLAND | land_cover::LC_MANGROVES
-                                        if ground_is_natural =>
-                                    {
-                                        let choice = rng.random_range(0..100);
-                                        // Standing water in pools rather than single-block
-                                        // holes, and only where it cannot run off downhill.
-                                        if patch_noise(x, z, 5, SALT_WETLAND_POOLS) < 0.28
-                                            && editor.water_source_is_enclosed(x, z)
+                                        // Meadow and scrub under a measured crown are forest floor.
+                                        land_cover::LC_GRASSLAND | land_cover::LC_SHRUBLAND
+                                            if floored && ground_is_natural =>
                                         {
-                                            editor.set_block_absolute(
-                                                WATER,
+                                            // Scrub keeps its wild bushes under the crowns.
+                                            if cover == land_cover::LC_SHRUBLAND
+                                                && rng.random_range(0..100) < 2
+                                            {
+                                                crate::element_processing::bush::place_bush(
+                                                    editor,
+                                                    x,
+                                                    z,
+                                                    crate::element_processing::bush::BushKind::Wild,
+                                                );
+                                            } else if undergrowth_roll(
                                                 x,
-                                                ground_y,
                                                 z,
-                                                Some(&[MUD, GRASS_BLOCK, MOSS_BLOCK, PODZOL]),
-                                                None,
-                                            );
-                                        } else if choice < 50 {
-                                            editor.set_block_absolute(
-                                                GRASS,
-                                                x,
-                                                ground_y + 1,
-                                                z,
-                                                None,
-                                                None,
-                                            );
-                                        } else if choice < 64 {
-                                            editor.set_block_absolute(
-                                                TALL_GRASS_BOTTOM,
-                                                x,
-                                                ground_y + 1,
-                                                z,
-                                                None,
-                                                None,
-                                            );
-                                            editor.set_block_absolute(
-                                                TALL_GRASS_TOP,
-                                                x,
-                                                ground_y + 2,
-                                                z,
-                                                None,
-                                                None,
-                                            );
+                                                floor_mean * sward,
+                                                SALT_FOREST_FLOOR,
+                                            ) {
+                                                editor.set_block_absolute(
+                                                    if forest_fern(x, z) { FERN } else { GRASS },
+                                                    x,
+                                                    ground_y + 1,
+                                                    z,
+                                                    None,
+                                                    None,
+                                                );
+                                            }
                                         }
-                                    }
-                                    land_cover::LC_BARE if ground_is_natural => {
-                                        // Coarse-dirt patches (from the bare-terrain soil
-                                        // blobs above) get a light scatter of weeds: a bit
-                                        // of grass with rare fallen-leaf clumps and dead
-                                        // bushes. Kept sparse on purpose so the terrain
-                                        // still reads as bare/arid rather than shrubland.
-                                        // Other bare surfaces (stone/gravel scree) keep
-                                        // only the original occasional dead bush.
-                                        let on_coarse_dirt = editor.check_for_block_absolute(
-                                            x,
-                                            ground_y,
-                                            z,
-                                            Some(&[COARSE_DIRT]),
-                                            None,
-                                        );
-                                        if on_coarse_dirt {
-                                            match rng.random_range(0..100) {
-                                                0..=5 => editor.set_block_absolute(
+                                        // A garden: a lawn with the odd tuft, flower and shrub.
+                                        land_cover::LC_BUILT_UP
+                                            if garden_laid && ground_is_natural && !mown =>
+                                        {
+                                            let roll = rng.random_range(0..1000);
+                                            if roll < 8 {
+                                                crate::ground_decoration::place_scattered_flower(
+                                                    editor,
+                                                    x,
+                                                    z,
+                                                    crate::ground_decoration::FlowerSetting::Garden,
+                                                );
+                                            } else if roll < 12 {
+                                                crate::element_processing::bush::place_bush(
+                                                    editor,
+                                                    x,
+                                                    z,
+                                                    crate::element_processing::bush::BushKind::Garden,
+                                                );
+                                            } else if undergrowth_roll(
+                                                x,
+                                                z,
+                                                0.06 * sward,
+                                                SALT_GARDEN_SWARD,
+                                            ) {
+                                                editor.set_block_absolute(
                                                     GRASS,
                                                     x,
                                                     ground_y + 1,
                                                     z,
                                                     None,
                                                     None,
-                                                ),
-                                                6..=8 => crate::element_processing::bush::place_bush(
+                                                );
+                                            }
+                                        }
+                                        land_cover::LC_SHRUBLAND if ground_is_natural => {
+                                            let choice = rng.random_range(0..100);
+                                            if choice < 2 && !mown {
+                                                crate::element_processing::bush::place_bush(
                                                     editor,
                                                     x,
                                                     z,
-                                                    crate::element_processing::bush::BushKind::Low,
-                                                ),
-                                                9 => editor.set_block_absolute(
+                                                    crate::element_processing::bush::BushKind::Wild,
+                                                );
+                                            } else if undergrowth_roll(
+                                                x,
+                                                z,
+                                                0.28 * sward,
+                                                SALT_SHRUB_FLOOR,
+                                            ) {
+                                                editor.set_block_absolute(
+                                                    GRASS,
+                                                    x,
+                                                    ground_y + 1,
+                                                    z,
+                                                    None,
+                                                    None,
+                                                );
+                                            }
+                                        }
+                                        // Short grass on grassland (~55%), thick in some
+                                        // stretches and thin in others, with tall grass
+                                        // gathered in its own stands.
+                                        land_cover::LC_GRASSLAND
+                                            if ground_is_natural
+                                                && undergrowth_roll(x, z, 0.55 * sward, SALT_SWARD) =>
+                                        {
+                                            let stand = patch_noise(x, z, 9, SALT_TALL_SWARD) > 0.8;
+                                            let tall_share = match (mown, stand) {
+                                                (true, _) => 0,
+                                                (false, true) => 35,
+                                                (false, false) => 4,
+                                            };
+                                            if rng.random_range(0..100) < tall_share {
+                                                editor.set_block_absolute(
+                                                    TALL_GRASS_BOTTOM,
+                                                    x,
+                                                    ground_y + 1,
+                                                    z,
+                                                    None,
+                                                    None,
+                                                );
+                                                editor.set_block_absolute(
+                                                    TALL_GRASS_TOP,
+                                                    x,
+                                                    ground_y + 2,
+                                                    z,
+                                                    None,
+                                                    None,
+                                                );
+                                            } else {
+                                                editor.set_block_absolute(
+                                                    GRASS,
+                                                    x,
+                                                    ground_y + 1,
+                                                    z,
+                                                    None,
+                                                    None,
+                                                );
+                                            }
+                                        }
+                                        land_cover::LC_CROPLAND if cropland.is_some() => {
+                                            if let Some((plot, top)) = cropland_plot {
+                                                if let Some(cover) = plot.cover(top, x, z) {
+                                                    place_cover(editor, cover, x, ground_y, z);
+                                                }
+                                            }
+                                        }
+                                        land_cover::LC_CROPLAND
+                                            if editor.check_for_block_absolute(
+                                                x,
+                                                ground_y,
+                                                z,
+                                                Some(&[FARMLAND]),
+                                                None,
+                                            ) =>
+                                        {
+                                            if rng.random_range(0..76) == 0 {
+                                                if rng.random_range(1..=10) <= 4 {
+                                                    editor.set_block_absolute(
+                                                        HAY_BALE,
+                                                        x,
+                                                        ground_y + 1,
+                                                        z,
+                                                        None,
+                                                        None,
+                                                    );
+                                                }
+                                            } else {
+                                                let crop =
+                                                    [WHEAT, CARROTS, POTATOES][rng.random_range(0..3)];
+                                                editor.set_block_absolute(
+                                                    crop,
+                                                    x,
+                                                    ground_y + 1,
+                                                    z,
+                                                    None,
+                                                    None,
+                                                );
+                                            }
+                                        }
+                                        land_cover::LC_WETLAND | land_cover::LC_MANGROVES
+                                            if ground_is_natural =>
+                                        {
+                                            let choice = rng.random_range(0..100);
+                                            // Standing water in pools rather than single-block
+                                            // holes, and only where it cannot run off downhill.
+                                            if patch_noise(x, z, 5, SALT_WETLAND_POOLS) < 0.28
+                                                && editor.water_source_is_enclosed(x, z)
+                                            {
+                                                editor.set_block_absolute(
+                                                    WATER,
+                                                    x,
+                                                    ground_y,
+                                                    z,
+                                                    Some(&[MUD, GRASS_BLOCK, MOSS_BLOCK, PODZOL]),
+                                                    None,
+                                                );
+                                            } else if choice < 50 {
+                                                editor.set_block_absolute(
+                                                    GRASS,
+                                                    x,
+                                                    ground_y + 1,
+                                                    z,
+                                                    None,
+                                                    None,
+                                                );
+                                            } else if choice < 64 {
+                                                editor.set_block_absolute(
+                                                    TALL_GRASS_BOTTOM,
+                                                    x,
+                                                    ground_y + 1,
+                                                    z,
+                                                    None,
+                                                    None,
+                                                );
+                                                editor.set_block_absolute(
+                                                    TALL_GRASS_TOP,
+                                                    x,
+                                                    ground_y + 2,
+                                                    z,
+                                                    None,
+                                                    None,
+                                                );
+                                            }
+                                        }
+                                        land_cover::LC_BARE if ground_is_natural => {
+                                            // Coarse-dirt patches (from the bare-terrain soil
+                                            // blobs above) get a light scatter of weeds: a bit
+                                            // of grass with rare fallen-leaf clumps and dead
+                                            // bushes. Kept sparse on purpose so the terrain
+                                            // still reads as bare/arid rather than shrubland.
+                                            // Other bare surfaces (stone/gravel scree) keep
+                                            // only the original occasional dead bush.
+                                            let on_coarse_dirt = editor.check_for_block_absolute(
+                                                x,
+                                                ground_y,
+                                                z,
+                                                Some(&[COARSE_DIRT]),
+                                                None,
+                                            );
+                                            if on_coarse_dirt {
+                                                match rng.random_range(0..100) {
+                                                    0..=5 => editor.set_block_absolute(
+                                                        GRASS,
+                                                        x,
+                                                        ground_y + 1,
+                                                        z,
+                                                        None,
+                                                        None,
+                                                    ),
+                                                    6..=8 => crate::element_processing::bush::place_bush(
+                                                        editor,
+                                                        x,
+                                                        z,
+                                                        crate::element_processing::bush::BushKind::Low,
+                                                    ),
+                                                    9 => editor.set_block_absolute(
+                                                        DEAD_BUSH,
+                                                        x,
+                                                        ground_y + 1,
+                                                        z,
+                                                        None,
+                                                        None,
+                                                    ),
+                                                    _ => {}
+                                                }
+                                            } else if rng.random_range(0..100) == 0 {
+                                                editor.set_block_absolute(
                                                     DEAD_BUSH,
                                                     x,
                                                     ground_y + 1,
                                                     z,
                                                     None,
                                                     None,
-                                                ),
-                                                _ => {}
+                                                );
                                             }
-                                        } else if rng.random_range(0..100) == 0 {
-                                            editor.set_block_absolute(
-                                                DEAD_BUSH,
-                                                x,
-                                                ground_y + 1,
-                                                z,
-                                                None,
-                                                None,
-                                            );
                                         }
+                                        _ => {}
                                     }
-                                    _ => {}
                                 }
                             }
                         } // end else (non-water)
@@ -2049,12 +2051,14 @@ pub fn generate_ground_region(
 
     // Plant patches need every column of the region finished first, and grow
     // around any rocks and bushes scattered there.
-    crate::ground_scatter::scatter_region(
-        editor, ground, args, xzbbox, iter_min_x, iter_max_x, iter_min_z, iter_max_z,
-    );
-    crate::ground_decoration::decorate_region(
-        editor, ground, args, xzbbox, iter_min_x, iter_max_x, iter_min_z, iter_max_z,
-    );
+    if !args.mode.is_clean_blueprint() {
+        crate::ground_scatter::scatter_region(
+            editor, ground, args, xzbbox, iter_min_x, iter_max_x, iter_min_z, iter_max_z,
+        );
+        crate::ground_decoration::decorate_region(
+            editor, ground, args, xzbbox, iter_min_x, iter_max_x, iter_min_z, iter_max_z,
+        );
+    }
 
     ground_pb.inc(block_counter % batch_size);
     ground_pb.finish();

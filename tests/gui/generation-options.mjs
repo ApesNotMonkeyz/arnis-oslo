@@ -48,6 +48,14 @@ assert.equal(blueprint.walls, 'reason_blueprint');
 assert.equal(blueprint.details, 'reason_blueprint');
 assert.equal(limits({ mode: 'blueprint', scale: 0.25 }).fields, 'reason_scale_objects');
 
+const cleanBlueprint = limits({ mode: 'clean-blueprint' });
+for (const key of ['osm', 'objects', 'footprints', 'elevation']) {
+  assert.equal(cleanBlueprint[key], null, key);
+}
+for (const key of ['clean', 'fields', 'details', 'walls', 'treePack', 'christmas']) {
+  assert.equal(cleanBlueprint[key], 'reason_clean_blueprint', key);
+}
+
 const noBuildings = limits({ buildings: false });
 assert.equal(noBuildings.footprints, 'reason_buildings');
 assert.equal(noBuildings.walls, 'reason_buildings');

@@ -3560,7 +3560,7 @@ fn generate_highways_internal(
 
             // At-grade lit ways get periodic street lamps alongside, but a blueprint has no furniture.
             if way.tags.get("lit").map(String::as_str) == Some("yes")
-                && args.mode != GenerationMode::Blueprint
+                && !args.mode.is_blueprint()
                 && !is_bridge_member
                 && !is_bridge_ramp
                 && !is_indoor

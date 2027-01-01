@@ -297,7 +297,7 @@ fn mark_replaced_building(
     part_groups: &PartGroups,
     xzbbox: &XZBBox,
 ) {
-    if args.mode == GenerationMode::Blueprint {
+    if args.mode.is_blueprint() {
         return;
     }
     editor.set_ground_marks_only(true);
@@ -387,7 +387,7 @@ fn process_element(
             if way.tags.get("man_made").map(String::as_str) == Some("pier") {
                 waterfront::generate_pier(editor, element, flood_fill_cache, args);
             } else if attractions::claims(&way.tags)
-                && args.mode != GenerationMode::Blueprint
+                && !args.mode.is_blueprint()
                 && attractions::generate_ride(
                     editor,
                     element,
@@ -399,7 +399,7 @@ fn process_element(
                 )
             {
                 // Drawn; an outline the ride declines falls through to the branches below.
-            } else if args.mode != GenerationMode::Blueprint
+            } else if !args.mode.is_blueprint()
                 && fuel_stations::is_station_canopy(editor, way)
                 && fuel_stations::generate_canopy(
                     editor,
@@ -422,10 +422,11 @@ fn process_element(
                     );
                 }
             } else if (way.tags.contains_key("building") || way.tags.contains_key("building:part"))
+                && !args.mode.is_clean_blueprint()
                 && editor.stations().is_some_and(|s| s.draws_building(way.id))
             {
                 // A canopy or train shed over platforms, drawn with its station.
-            } else if args.mode == GenerationMode::Blueprint
+            } else if args.mode.is_blueprint()
                 && (way.tags.contains_key("building") || way.tags.contains_key("building:part"))
             {
                 blueprint::generate_outline(editor, way);
@@ -827,7 +828,7 @@ fn process_element(
             }
         }
         ProcessedElement::Relation(rel) => match RelationArea::of(&rel.tags) {
-            Some(RelationArea::Building) if args.mode == GenerationMode::Blueprint => {
+            Some(RelationArea::Building) if args.mode.is_blueprint() => {
                 blueprint::generate_relation_outline(editor, rel);
             }
             Some(RelationArea::Building) => {
@@ -999,7 +1000,7 @@ fn world_style<'a>(
         ruins: args.post_apocalyptic,
         footprints,
         ruin_outlines,
-        bare: (args.mode == GenerationMode::Blueprint).then_some(blueprint::OUTLINE),
+        bare: (args.mode.is_blueprint()).then_some(blueprint::OUTLINE),
     }
 }
 
@@ -1708,7 +1709,7 @@ pub fn generate_world_with_options(
     }
 
     // An outline map shows them as any part.
-    let ground_skylights = if args.mode == GenerationMode::Blueprint {
+    let ground_skylights = if args.mode.is_blueprint() {
         Vec::new()
     } else {
         skylights::take(&mut elements, |key| outline_suppression.contains(key))
@@ -1718,7 +1719,7 @@ pub fn generate_world_with_options(
     allotments::prepare(&mut elements, args.scale);
     mobile_homes::prepare(&mut elements, args.scale);
     fortifications::mark_castle_grounds(&mut elements, args.scale);
-    if args.mode != GenerationMode::Blueprint {
+    if !args.mode.is_blueprint() {
         raceways::spans::mark(&mut elements, args.scale);
     }
     buildings::levels_around::mark(&mut elements, args.scale, one_world.is_some());
@@ -2222,8 +2223,8 @@ pub fn generate_world_with_options(
             rail_joins: &rail_joins,
             scale: args.scale,
             timeout: args.timeout.as_ref(),
-            underground: args.mode != GenerationMode::Blueprint,
-            roofs: args.mode != GenerationMode::Blueprint,
+            underground: !args.mode.is_blueprint(),
+            roofs: !args.mode.is_blueprint(),
             skips: &station_skips,
         },
     ));

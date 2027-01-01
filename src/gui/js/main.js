@@ -2451,7 +2451,7 @@ function refreshGameplayRows(format) {
   const pack = current === 'java' && !isOneWorldEnabled();
   const vehicles = pack || current === 'bedrock';
   const earth = selectedCelestialBody === 'earth';
-  const { objects, details } = currentLimits();
+  const { objects, details, clean } = currentLimits();
   const packWhy = [[current === 'java', 'reason_java'], [!isOneWorldEnabled(), 'reason_not_one_world']];
   // Built on what 1.20.2 brought to data packs; a Bedrock world has no Minecraft Version.
   const newerWhy = [current !== 'java' || getMcVersion() !== '1.20.1', 'reason_mc_version_old'];
@@ -2459,19 +2459,19 @@ function refreshGameplayRows(format) {
     const reason = why(...packWhy, ...more);
     setSettingsRowAvailable(id, !reason, reason);
   };
-  gate('zombie-outbreak-toggle', newerWhy);
-  gate('disasters-toggle', newerWhy);
+  gate('zombie-outbreak-toggle', [!clean, clean], newerWhy);
+  gate('disasters-toggle', [!clean, clean], newerWhy);
   // Off Earth there are no mapped destinations to discover.
   gate('discoveries-toggle', [earth, 'reason_earth']);
   gate('traffic-lights-toggle', [!details, details]);
   const carsWhy = why([current === 'java' || current === 'bedrock', 'reason_java_bedrock'],
-    [vehicles, 'reason_not_one_world'], [!objects, objects], newerWhy);
+    [vehicles, 'reason_not_one_world'], [!clean, clean], [!objects, objects], newerWhy);
   setSettingsRowAvailable('moving-cars-toggle', !carsWhy, carsWhy);
   // Its police cars are item models from 1.21.4, and chase you in the moving cars.
   const policeWhy = carsWhy || why([current !== 'java' || getMcVersion() === '1.21.4', 'reason_mc_version'],
     [enabledToggle('moving-cars-toggle'), 'reason_moving_vehicles']);
   setSettingsRowAvailable('police-chase-toggle', !policeWhy, policeWhy);
-  gate('pedestrians-toggle', [!objects, objects], newerWhy);
+  gate('pedestrians-toggle', [!clean, clean], [!objects, objects], newerWhy);
   const itemModels = [getMcVersion() === '1.21.4', 'reason_mc_version'];
   gate('rides-toggle', [!details, details], itemModels);
   const gravityWhy = why([!earth, 'reason_moon_mars'], ...packWhy, newerWhy);
@@ -4239,6 +4239,7 @@ const ROW_REASONS = {
   reason_archive: ['Pick Local Archive as the OSM Data Source.', 'meld-osm-source-group'],
   reason_region_download: ['Pick Region Download as the OSM Data Source.', 'meld-osm-source-group'],
   reason_blueprint: ['Pick a Generation Mode other than Blueprint.', 'generation-mode-select'],
+  reason_clean_blueprint: ['Clean Blueprint leaves out vegetation and decoration.', 'generation-mode-select'],
   reason_token: ['Enter a Mapillary Token.', 'mapillary-token'],
   reason_offline: ['Turn off Offline Mode.', 'meld-offline-toggle'],
   reason_outbreak: ['Turn off Zombie Outbreak.', 'zombie-outbreak-toggle'],
@@ -4333,7 +4334,9 @@ function refreshGenerationRows() {
   row('overture-toggle', limits.footprints);
   row('interior-toggle', limits.walls);
   row('use-3d-toggle', limits.details);
-  row('post-apocalyptic-toggle', limits.objects);
+  row('post-apocalyptic-toggle', limits.clean || limits.objects);
+  row('winter-toggle', limits.clean);
+  row('canopy-height-toggle', limits.clean);
   row('lowered-streets-toggle', selectedWorldFormat === 'hytale' ? 'reason_not_hytale'
     : isOneWorldEnabled() ? 'reason_not_one_world' : limits.objects);
   row('height-multiplier-slider', fixed ? 'reason_world_set' : limits.elevation);
@@ -4381,6 +4384,7 @@ function refreshLidarRows() {
   const scale = effectiveScale();
   const reason = why(
     [selectedCelestialBody === 'earth', 'reason_earth'],
+    [!currentLimits().clean, 'reason_clean_blueprint'],
     [!isLiveMode(), 'reason_live'],
     [!(scale < LASER_MIN_SCALE), 'reason_scale_laser'],
   );
@@ -4425,8 +4429,8 @@ function refreshAdvancedRows() {
   const oneWorld = isOneWorldEnabled();
   const cells = oneWorld && !!val('meld-workers-select');
   const limits = currentLimits();
-  row('meld-rocks-toggle', earth, 'reason_earth');
-  row('meld-bushes-toggle', earth, 'reason_earth');
+  row('meld-rocks-toggle', earth && !limits.clean, limits.clean || 'reason_earth');
+  row('meld-bushes-toggle', earth && !limits.clean, limits.clean || 'reason_earth');
   const owChecks = [[java, 'reason_java'], [earth, 'reason_earth'], [oneWorld, 'reason_one_world']];
   row('meld-workers-select', oneWorld, why(...owChecks));
   const cellsWhy = why(...owChecks, [cells, 'reason_cells']);
@@ -4453,9 +4457,9 @@ function refreshAdvancedRows() {
   group('meld-region-format-group', !formatWhy, formatWhy);
   const levelWhy = why(...formatChecks, [seg('meld-region-format-group') === 'blinear', 'reason_blinear']);
   row('meld-blinear-level-input', !levelWhy, levelWhy);
-  const rockWhy = why([earth, 'reason_earth'], [on('meld-rocks-toggle'), 'reason_rocks']);
+  const rockWhy = limits.clean || why([earth, 'reason_earth'], [on('meld-rocks-toggle'), 'reason_rocks']);
   row('meld-rock-density-input', !rockWhy, rockWhy);
-  const bushWhy = why([earth, 'reason_earth'], [on('meld-bushes-toggle'), 'reason_bushes']);
+  const bushWhy = limits.clean || why([earth, 'reason_earth'], [on('meld-bushes-toggle'), 'reason_bushes']);
   row('meld-bush-density-input', !bushWhy, bushWhy);
   row('meld-tree-realm-select', !limits.treePack, limits.treePack);
   row('meld-tree-pack-dir-input', !limits.treePack, limits.treePack);
@@ -4603,7 +4607,7 @@ function pinWorldTerrain(terrain) {
     const saved = readOneWorldRestore()[id];
     // Moving from a flat world to terrain restores a compatible preference
     // outright. Only a personal Flat choice needs a temporary replacement.
-    pinControl(id, ['geo-terrain', 'blueprint', 'terrain-only'].includes(saved) ? null : 'geo-terrain');
+    pinControl(id, ['geo-terrain', 'blueprint', 'clean-blueprint', 'terrain-only'].includes(saved) ? null : 'geo-terrain');
   }
 }
 

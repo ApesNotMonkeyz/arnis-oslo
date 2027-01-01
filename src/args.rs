@@ -1321,6 +1321,8 @@ pub enum GenerationMode {
     TerrainOnly,
     /// Roads, water and nature on real elevation, with buildings as outlines only
     Blueprint,
+    /// Real terrain, water, transport and building outlines, without vegetation or decoration
+    CleanBlueprint,
 }
 
 impl GenerationMode {
@@ -1339,12 +1341,21 @@ impl GenerationMode {
         <Self as clap::ValueEnum>::from_str(name, true).unwrap_or_default()
     }
 
+    /// Both blueprint modes draw outlines rather than complete buildings.
+    pub fn is_blueprint(self) -> bool {
+        matches!(self, Self::Blueprint | Self::CleanBlueprint)
+    }
+
+    pub fn is_clean_blueprint(self) -> bool {
+        self == Self::CleanBlueprint
+    }
+
     /// Whether built-up land and fields in the land cover turn back into natural cover. A
     /// blueprint draws its plan on that clean ground, not on paving where buildings would be.
     pub fn natural_land_cover(self) -> bool {
         matches!(
             self,
-            GenerationMode::TerrainOnly | GenerationMode::Blueprint
+            GenerationMode::TerrainOnly | GenerationMode::Blueprint | GenerationMode::CleanBlueprint
         )
     }
 }
@@ -1445,7 +1456,7 @@ impl Args {
         use crate::structures::PropSet;
         // An explicit override wins over --no-3d, but a full landmark would
         // replace the very outline a blueprint is meant to leave for building.
-        if self.mode == GenerationMode::Blueprint
+        if self.mode.is_blueprint()
             || self.skip_objects()
             || self.props_min_scale.is_some_and(|min| self.scale < min)
         {
@@ -1473,7 +1484,7 @@ impl Args {
     /// measured trees, but paving and fences would trace the removed streets.
     pub fn lidar_features(&self) -> Option<crate::survey::Features> {
         let buildings =
-            self.buildings && !self.skip_objects() && self.mode != GenerationMode::Blueprint;
+            self.buildings && !self.skip_objects() && !self.mode.is_blueprint();
         let f = crate::survey::Features {
             garden: self.garden_detail && !self.skip_objects(),
             trees: self.measured_trees,
@@ -1799,7 +1810,7 @@ pub fn apply_body_defaults(args: &mut Args) {
 /// A blueprint shows where buildings stand, not what they look like, so whatever
 /// dresses a building or stands in for one is off, and so is street furniture.
 fn apply_mode_defaults(args: &mut Args) {
-    if args.mode != GenerationMode::Blueprint {
+    if !args.mode.is_blueprint() {
         return;
     }
     args.use_3d = false;
@@ -1809,6 +1820,22 @@ fn apply_mode_defaults(args: &mut Args) {
     args.signage = SignageLevel::None;
     // Signal nodes are left out, so cars would stop at lights that were never built.
     args.traffic_lights = false;
+    if args.mode.is_clean_blueprint() {
+        // Suppress decoration even if the saved settings or CLI ask for it.
+        args.canopy_height = false;
+        args.rocks = false;
+        args.bushes = false;
+        args.lidar = false;
+        args.winter = false;
+        args.christmas = ChristmasMode::Off;
+        args.post_apocalyptic = false;
+        args.moving_vehicles = false;
+        args.police_chase = false;
+        args.pedestrians = false;
+        args.rides = false;
+        args.disasters = false;
+        args.zombie_outbreak = false;
+    }
 }
 
 /// Clap's `--world-time` default, so `apply_body_defaults` can tell left-alone
@@ -3262,6 +3289,21 @@ mod tests {
             "full",
         ]);
         assert!(!args.traffic_lights && !args.signage.enabled());
+    }
+
+    #[test]
+    fn clean_blueprint_disables_decoration_even_when_requested() {
+        let mut args = Args::parse_from([
+            "arnis", "--output-dir", "out", "--bbox", "1,2,3,4",
+            "--mode", "clean-blueprint", "--winter", "--post-apocalyptic",
+            "--interior", "--building-facades", "--traffic-lights", "--signage", "full",
+        ]);
+        apply_body_defaults(&mut args);
+        assert!(args.terrain() && !args.skip_objects() && args.buildings);
+        assert!(!args.use_3d && !args.interior && !args.building_facades);
+        assert!(!args.canopy_height && !args.rocks && !args.bushes && !args.lidar);
+        assert!(!args.winter && !args.post_apocalyptic && !args.traffic_lights);
+        assert!(!args.signage.enabled() && !args.moving_vehicles && !args.pedestrians);
     }
 
     #[test]

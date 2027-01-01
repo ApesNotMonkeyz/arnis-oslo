@@ -32,7 +32,7 @@ pub fn retain_for_mode(
     if !buildings
         || matches!(
             mode,
-            GenerationMode::TerrainOnly | GenerationMode::Blueprint
+            GenerationMode::TerrainOnly | GenerationMode::Blueprint | GenerationMode::CleanBlueprint
         )
     {
         elements.retain(|e| kept_for_mode(e, mode, buildings));
@@ -45,6 +45,7 @@ pub fn kept_for_mode(element: &ProcessedElement, mode: GenerationMode, buildings
         && match mode {
             GenerationMode::TerrainOnly => is_terrain_feature(element),
             GenerationMode::Blueprint => is_blueprint_feature(element),
+            GenerationMode::CleanBlueprint => is_clean_blueprint_feature(element),
             GenerationMode::GeoTerrain | GenerationMode::GeoOnly => true,
         }
 }
@@ -55,7 +56,7 @@ pub fn outline_suppression_for_mode(
     suppression: OutlineSuppression,
     mode: GenerationMode,
 ) -> OutlineSuppression {
-    if mode == GenerationMode::Blueprint {
+    if mode.is_blueprint() {
         OutlineSuppression::new()
     } else {
         suppression
@@ -115,6 +116,38 @@ fn is_blueprint_feature(element: &ProcessedElement) -> bool {
     ]
     .iter()
     .any(|k| tags.contains_key(*k))
+}
+
+/// Deliberately whitelist only plan geometry. Ground cover still supplies terrain,
+/// but mapped parks, gardens, trees, fences, furniture and landmarks are not drawn.
+fn is_clean_blueprint_feature(element: &ProcessedElement) -> bool {
+    let tags = element.tags();
+    if matches!(element, ProcessedElement::Node(_))
+        || tags.get("building:part").is_some_and(|v| !v.eq_ignore_ascii_case("no"))
+    {
+        return false;
+    }
+    if tags.contains_key("building") || tag(tags, "type") == Some("building") {
+        return true;
+    }
+    if tags.contains_key("highway") {
+        return !matches!(tag(tags, "highway"), Some("street_lamp" | "bus_stop" | "traffic_signals" | "speed_camera"));
+    }
+    if let Some(railway) = tag(tags, "railway") {
+        return matches!(railway, "rail" | "light_rail" | "tram" | "subway" | "narrow_gauge" | "monorail" | "disused" | "preserved");
+    }
+    if matches!(tag(tags, "amenity"), Some("fountain" | "swimming_pool"))
+        || tag(tags, "leisure") == Some("swimming_pool")
+    {
+        return false;
+    }
+    if let Some(waterway) = tags.get("waterway") {
+        return !is_waterway_structure(waterway);
+    }
+    matches!(tag(tags, "natural"), Some("water" | "coastline"))
+        || tags.contains_key("water")
+        || matches!(tag(tags, "landuse"), Some("reservoir" | "basin"))
+        || tag(tags, "amenity") == Some("parking")
 }
 
 /// What `--no-buildings` leaves out of both the height fit and the parsed map.
@@ -228,6 +261,33 @@ mod tests {
         let mut every = all.clone();
         retain_for_mode(&mut every, GenerationMode::GeoTerrain, true);
         assert_eq!(every.len(), all.len());
+    }
+
+    #[test]
+    fn clean_blueprint_keeps_only_plan_geometry() {
+        let mode = GenerationMode::CleanBlueprint;
+        for (key, value) in [
+            ("building", "house"), ("highway", "residential"),
+            ("highway", "footway"), ("railway", "tram"),
+            ("natural", "coastline"), ("natural", "water"),
+            ("waterway", "river"), ("landuse", "reservoir"),
+            ("amenity", "parking"),
+        ] {
+            assert!(kept_for_mode(&way(&[(key, value)]), mode, true), "{key}={value}");
+        }
+        for (key, value) in [
+            ("natural", "wood"), ("natural", "tree_row"),
+            ("landuse", "forest"), ("leisure", "park"),
+            ("barrier", "fence"), ("amenity", "bench"),
+            ("railway", "station"), ("building:part", "yes"),
+            ("highway", "street_lamp"),
+        ] {
+            assert!(!kept_for_mode(&way(&[(key, value)]), mode, true), "{key}={value}");
+        }
+        assert!(!kept_for_mode(&node(&[("natural", "tree")]), mode, true));
+        assert!(!kept_for_mode(&way(&[("building", "yes")]), mode, false));
+        assert!(mode.is_blueprint() && mode.terrain() && mode.natural_land_cover());
+        assert_eq!(GenerationMode::from_name("clean-blueprint"), mode);
     }
 
     #[test]
