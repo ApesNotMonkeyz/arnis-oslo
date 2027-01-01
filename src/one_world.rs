@@ -122,6 +122,10 @@ pub struct Manifest {
     /// Already folded into `elevation`; kept so later areas are told which one applies.
     #[serde(default = "real_height", skip_serializing_if = "is_real_height")]
     pub height_multiplier: f64,
+    /// Fixed at creation so neighboring terrain areas use the same pre-filter.
+    /// Older projects default to no extra smoothing.
+    #[serde(default, skip_serializing_if = "is_zero_smoothing")]
+    pub slope_smoothing: u8,
     /// `--cave-seed` and `--cave-datum-y` of the first area, so every area's caves, ores and
     /// deepslate line up at the borders. Absent when the first area gave none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -216,6 +220,10 @@ pub fn record_map_item(world_dir: &Path, map_id: i32) -> Result<(), String> {
     manifest.save(world_dir)
 }
 
+fn is_zero_smoothing(value: &u8) -> bool {
+    *value == 0
+}
+
 fn real_height() -> f64 {
     1.0
 }
@@ -240,6 +248,7 @@ impl Manifest {
             disable_height_limit: args.disable_height_limit,
             aws_only_elevation: args.aws_only_elevation,
             height_multiplier,
+            slope_smoothing: if args.mode.terrain_slopes() { args.slope_smoothing } else { 0 },
             cave_seed: args.cave_seed,
             cave_datum_y: args.cave_datum_y,
             // One section up, so water carved at the lowest level stays above the floor.
@@ -305,6 +314,9 @@ impl Manifest {
         }
         crate::args::validate_scale(self.scale)?;
         crate::args::validate_height_multiplier(self.height_multiplier)?;
+        if self.slope_smoothing > crate::args::MAX_SLOPE_SMOOTHING {
+            return Err("terrain smoothing strength".to_string());
+        }
         if let Some(e) = &self.elevation {
             let soft_top_ok = e.soft_top.is_none_or(|t| {
                 t.knee_m.is_finite() && t.width_blocks.is_finite() && t.width_blocks > 0.0
@@ -722,6 +734,10 @@ fn resolve(
                     manifest.height_multiplier
                 );
                 args.height_multiplier = manifest.height_multiplier;
+            }
+            if manifest.slope_smoothing != args.slope_smoothing {
+                println!("Note: One World keeps terrain smoothing strength {}.", manifest.slope_smoothing);
+                args.slope_smoothing = manifest.slope_smoothing;
             }
             if let Some((lat, lon)) = args.origin {
                 if (stable(lat, 7), stable(lon, 7)) != (manifest.origin_lat, manifest.origin_lon) {
@@ -2005,6 +2021,21 @@ mod tests {
         drop(prepare(&world, &req, &mut args).unwrap());
         assert_eq!(args.height_multiplier, 2.0);
         assert_eq!(args.one_world_run.unwrap().elevation, Some(e));
+    }
+
+    #[test]
+    fn clean_blueprint_smoothing_is_fixed_for_one_world() {
+        let dir = tempfile::tempdir().unwrap();
+        let req = LLBBox::from_str(MUNICH).unwrap();
+        let world = dir.path().join("slopes");
+        let mut args = args_for(MUNICH, &["--mode", "clean-blueprint-slopes", "--mc-version", "1.21.1", "--slope-smoothing", "12"]);
+        crate::args::apply_body_defaults(&mut args);
+        drop(prepare(&world, &req, &mut args).unwrap());
+        assert_eq!(Manifest::load(&world).unwrap().unwrap().slope_smoothing, 12);
+        let mut args = args_for(MUNICH, &["--mode", "clean-blueprint-slopes", "--mc-version", "1.21.1", "--slope-smoothing", "0"]);
+        crate::args::apply_body_defaults(&mut args);
+        drop(prepare(&world, &req, &mut args).unwrap());
+        assert_eq!(args.slope_smoothing, 12);
     }
 
     #[test]

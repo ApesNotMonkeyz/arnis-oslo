@@ -785,6 +785,20 @@
                   </div>
                 </div>
 
+                <div class="settings-row setting-tile is-wide">
+                  <label for="slope-smoothing-slider" class="setting-label">
+                    <svg class="icon setting-icon" aria-hidden="true"><use href="#i-mountain"></use></svg>
+                    <span class="setting-text">
+                      <span class="setting-heading"><span data-localize="slope_smoothing">Terrain Smoothing Strength</span></span>
+                      <span class="setting-desc" data-localize="slope_smoothing_desc">Smooth fractional elevation before generation. 0 = off; higher values soften small irregularities. Clean Blueprint + Slopes.</span>
+                    </span>
+                  </label>
+                  <div class="settings-control">
+                    <input type="range" id="slope-smoothing-slider" name="slope-smoothing-slider" min="0" max="24" step="1" value="8">
+                    <span id="slope-smoothing-value" class="setting-value">8</span>
+                  </div>
+                </div>
+
                 <div class="settings-row setting-tile">
                   <label for="fillground-toggle" class="setting-label">
                     <svg class="icon setting-icon" aria-hidden="true"><use href="#i-pickaxe"></use></svg>

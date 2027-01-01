@@ -1613,6 +1613,19 @@ function initSettings() {
   });
   refreshHeightDisplay();
 
+  const smoothingSlider = document.getElementById("slope-smoothing-slider");
+  const smoothingValue = document.getElementById("slope-smoothing-value");
+  const refreshSmoothingDisplay = () => {
+    smoothingValue.textContent = smoothingSlider.value === "0" ? oneWorldText('slope_smoothing_off', 'Off') : smoothingSlider.value;
+  };
+  smoothingSlider.addEventListener("input", refreshSmoothingDisplay);
+  smoothingSlider.addEventListener("dblclick", () => {
+    smoothingSlider.value = smoothingSlider.defaultValue;
+    smoothingSlider.dispatchEvent(new Event("input", { bubbles: true }));
+    smoothingSlider.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  refreshSmoothingDisplay();
+
   const floodSlider = document.getElementById("flood-level-slider");
   const floodValue = document.getElementById("flood-level-value");
   const refreshFloodDisplay = () => {
@@ -2076,7 +2089,7 @@ function initSettings() {
   // Older versions have no facade panels and fewer extras, so those rows follow the version.
   document.getElementById('mc-version-select')?.addEventListener('change', () => {
     refreshFacadeRows();
-    refreshGameplayRows();
+    refreshGenerationRows();
   });
 
   function applyCustomTileUrl() {
@@ -4240,6 +4253,7 @@ const ROW_REASONS = {
   reason_region_download: ['Pick Region Download as the OSM Data Source.', 'meld-osm-source-group'],
   reason_blueprint: ['Pick a Generation Mode other than Blueprint.', 'generation-mode-select'],
   reason_clean_blueprint: ['Clean Blueprint leaves out vegetation and decoration.', 'generation-mode-select'],
+  reason_slope_smoothing: ['Pick Clean Blueprint + Slopes with Java 1.21.1.', 'generation-mode-select'],
   reason_token: ['Enter a Mapillary Token.', 'mapillary-token'],
   reason_offline: ['Turn off Offline Mode.', 'meld-offline-toggle'],
   reason_outbreak: ['Turn off Zombie Outbreak.', 'zombie-outbreak-toggle'],
@@ -4340,6 +4354,9 @@ function refreshGenerationRows() {
   row('lowered-streets-toggle', selectedWorldFormat === 'hytale' ? 'reason_not_hytale'
     : isOneWorldEnabled() ? 'reason_not_one_world' : limits.objects);
   row('height-multiplier-slider', fixed ? 'reason_world_set' : limits.elevation);
+  row('slope-smoothing-slider', fixed ? 'reason_world_set' :
+    (selectedCelestialBody === 'earth' && getEffectiveWorldFormat() === 'java' && getMcVersion() === '1.21.1' &&
+    document.getElementById('generation-mode-select').value === 'clean-blueprint-slopes' ? null : 'reason_slope_smoothing'));
   row('aws-only-elevation-toggle', selectedCelestialBody !== 'earth' ? 'reason_earth'
     : fixed ? 'reason_world_set' : limits.elevation);
   setSegmentedRowAvailable('field-preset-group', !limits.fields, limits.fields);
@@ -4641,6 +4658,8 @@ function applyOneWorldPins(info) {
   pinControl('scale-value-slider', exists && typeof info.scale === 'number' ? info.scale : null);
   pinControl('height-multiplier-slider',
     exists && typeof info.height_multiplier === 'number' ? info.height_multiplier : null);
+  pinControl('slope-smoothing-slider',
+    exists && typeof info.slope_smoothing === 'number' ? info.slope_smoothing : null);
   pinControl('disable-height-limit-toggle',
     exists && typeof info.disable_height_limit === 'boolean' ? info.disable_height_limit : true);
   pinGroundLevel(exists && typeof info.ground_level === 'number' ? String(info.ground_level) : null);
@@ -4656,6 +4675,7 @@ function releaseOneWorldPins() {
   pinControl('meld-world-border-toggle', null);
   pinControl('scale-value-slider', null);
   pinControl('height-multiplier-slider', null);
+  pinControl('slope-smoothing-slider', null);
   pinControl('disable-height-limit-toggle', null);
   pinGroundLevel(null);
   refreshTurnRows();
@@ -5407,6 +5427,7 @@ async function startLive() {
     spawnPoint: useSelection ? spawnPoint : null,
     worldScale: settings.worldScale,
     heightMultiplier: settings.heightMultiplier,
+    slopeSmoothing: settings.slopeSmoothing,
     groundLevel: world && world.exists ? null : settings.groundLevel,
     generationMode: settings.generationMode,
     winterEnabled: settings.winterEnabled,
@@ -5790,6 +5811,8 @@ function readGenerationSettings(oneWorld) {
   return {
     worldScale: scale,
     heightMultiplier: currentLimits().elevation && !oneWorld ? 1 : heightMultiplier,
+    slopeSmoothing: oneWorld && oneWorldInfo?.exists && typeof oneWorldInfo.slope_smoothing === 'number'
+      ? oneWorldInfo.slope_smoothing : (document.getElementById('slope-smoothing-slider').disabled ? 0 : Number(document.getElementById('slope-smoothing-slider').value)),
     // Unavailable means not for this body or mode, so a stale value is not sent.
     floodLevel: floodSlider.disabled ? 0 : (parseInt(floodSlider.value, 10) || 0),
     groundLevel: groundLevel,

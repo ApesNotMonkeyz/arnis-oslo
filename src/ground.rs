@@ -86,6 +86,8 @@ pub struct Ground {
     /// With a water option on, the road and path surfaces at grade line waterways are piped
     /// under (`pipe_channels_under_roads`).
     roads_at_grade: Option<crate::floodfill_cache::CoordinateBitmap>,
+    /// The layered output must not lose fractional Y values when rotated.
+    fractional_rotation: bool,
 }
 
 pub(crate) type Geo = Box<dyn Fn(f64, f64) -> (f64, f64) + Send + Sync>;
@@ -382,6 +384,7 @@ impl Ground {
             origin: (0, 0),
             anchor: None,
             roads_at_grade: None,
+            fractional_rotation: false,
         }
     }
 
@@ -448,6 +451,7 @@ impl Ground {
             origin: frame.origin(bbox),
             anchor: frame.anchor,
             roads_at_grade: None,
+            fractional_rotation: false,
         }
     }
 
@@ -479,6 +483,7 @@ impl Ground {
             origin: (0, 0),
             anchor: None,
             roads_at_grade: None,
+            fractional_rotation: false,
         }
     }
 
@@ -516,6 +521,7 @@ impl Ground {
             origin: (0, 0),
             anchor: None,
             roads_at_grade: None,
+            fractional_rotation: false,
         }
     }
 
@@ -575,6 +581,7 @@ impl Ground {
             origin: (0, 0),
             anchor: None,
             roads_at_grade: None,
+            fractional_rotation: false,
         }
     }
 
@@ -592,6 +599,7 @@ impl Ground {
         body: CelestialBody,
         frame: &GroundFrame,
         peaks: &crate::elevation::PeakSource,
+        slope_smoothing: u8,
     ) -> Self {
         let mut bench = crate::bench::Bench::new(benchmark);
         // Land cover, canopy and the snow line are Earth datasets keyed by
@@ -701,6 +709,13 @@ impl Ground {
                             c.remap_rows_to_mercator(top, bottom);
                         }
                     }
+                    // Work on the fractional grid, before cropping its shared One World halo
+                    // and before any object or road derives its ground Y from this data.
+                    if slope_smoothing > 0 {
+                        let cover = land_cover.as_ref().map(|lc| lc.grid.as_slice());
+                        let max_step = (elevation_data.blocks_per_meter * 2.0).max(2.0) as f32;
+                        smooth_slope_heights(&mut elevation_data.heights, cover, slope_smoothing, max_step);
+                    }
                     let (final_w, final_h) = plan.final_dims;
                     let mut water_rim = None;
                     if plan.pad > 0 {
@@ -740,6 +755,7 @@ impl Ground {
                         origin: frame.origin(&requested_bbox),
                         anchor: frame.anchor,
                         roads_at_grade: None,
+                        fractional_rotation: false,
                     }
                 }
                 Err(e) => {
@@ -784,6 +800,7 @@ impl Ground {
                         origin: frame.origin(&requested_bbox),
                         anchor: frame.anchor,
                         roads_at_grade: None,
+                        fractional_rotation: false,
                     }
                 }
             }
@@ -1565,6 +1582,28 @@ impl Ground {
         }
     }
 
+    /// For inverse map rotation, retaining sub-block X/Z and Y instead of
+    /// rounding the DEM before the layered surface pass. Rotation has no One World halo.
+    pub(crate) fn level_exact_at(&self, x: f64, z: f64) -> f64 {
+        match &self.elevation_data {
+            Some(data) if self.elevation_enabled => {
+                let xr = (x / (data.world_width - 1).max(1) as f64).clamp(0.0, 1.0);
+                let zr = (z / (data.world_height - 1).max(1) as f64).clamp(0.0, 1.0);
+                Self::interpolate_height_exact(xr, zr, data)
+            }
+            _ => f64::from(self.ground_level),
+        }
+    }
+
+    pub(crate) fn fractional_rotation(&self) -> bool {
+        self.fractional_rotation
+    }
+
+    #[cfg(test)]
+    pub(crate) fn enable_fractional_rotation_for_test(&mut self) {
+        self.fractional_rotation = true;
+    }
+
     /// Returns the appropriate Y level for water placement.
     /// On steep terrain, snaps to the local minimum within a small radius to
     /// correct spatial misalignment between water classification (OSM/ESA) and
@@ -1907,6 +1946,89 @@ impl Ground {
     }
 }
 
+/// Bounded Jacobi diffusion of the floating-point DEM. Each pass is a
+/// symmetric half-strength five-point filter; linear ramps are preserved.
+/// Skip coast/water cells, outer grid edges, and sharp steps to keep water
+/// levels and cliffs intact. Two scratch rows keep peak memory O(width).
+fn smooth_slope_heights(
+    heights: &mut [Vec<f32>],
+    cover: Option<&[Vec<u8>]>,
+    passes: u8,
+    max_step: f32,
+) {
+    let h = heights.len();
+    let w = heights.first().map_or(0, Vec::len);
+    if w < 3 || h < 3 || passes == 0 {
+        return;
+    }
+    let water_at = |z: usize, x: usize| {
+        cover
+            .and_then(|rows| rows.get(z))
+            .and_then(|row| row.get(x))
+            .is_some_and(|&v| v == land_cover::LC_WATER)
+    };
+    let mut above = vec![0.0f32; w];
+    let mut here = vec![0.0f32; w];
+    for _ in 0..passes {
+        above.copy_from_slice(&heights[0]);
+        for z in 1..h - 1 {
+            here.copy_from_slice(&heights[z]);
+            for x in 1..w - 1 {
+                if water_at(z, x) || water_at(z - 1, x) || water_at(z + 1, x)
+                    || water_at(z, x - 1) || water_at(z, x + 1)
+                {
+                    continue;
+                }
+                let center = here[x];
+                let neighbors = [above[x], heights[z + 1][x], here[x - 1], here[x + 1]];
+                if !center.is_finite() || neighbors.iter().any(|v| !v.is_finite() || (*v - center).abs() > max_step) {
+                    continue;
+                }
+                heights[z][x] = 0.5 * center + 0.125 * neighbors.iter().sum::<f32>();
+            }
+            std::mem::swap(&mut above, &mut here);
+        }
+    }
+}
+
+#[cfg(test)]
+mod slope_smoothing_tests {
+    use super::*;
+
+    #[test]
+    fn clean_blueprint_smoothing_keeps_ramps_and_water_and_reduces_noise() {
+        let ramp: Vec<Vec<f32>> = (0..9)
+            .map(|z| (0..9).map(|x| -60.0 + 0.25 * x as f32 + 0.125 * z as f32).collect())
+            .collect();
+        let mut heights = ramp.clone();
+        smooth_slope_heights(&mut heights, None, 8, 2.0);
+        assert_eq!(heights, ramp);
+        heights[4][4] += 1.0;
+        let before = heights[4][4];
+        let mut off = heights.clone();
+        smooth_slope_heights(&mut off, None, 0, 2.0);
+        assert_eq!(off, heights);
+        smooth_slope_heights(&mut heights, None, 8, 2.0);
+        assert!(heights[4][4] < before && heights[4][4] > ramp[4][4]);
+        let mut cover = vec![vec![0u8; 9]; 9];
+        cover[4][4] = land_cover::LC_WATER;
+        let mut protected = ramp.clone();
+        protected[4][4] -= 1.0;
+        let original = protected.clone();
+        smooth_slope_heights(&mut protected, Some(&cover), 8, 2.0);
+        assert_eq!(protected[4][4], original[4][4]);
+        assert_eq!(protected[4][3], original[4][3]);
+        assert_eq!(protected[3][4], original[3][4]);
+        let mut cliff = vec![vec![0.0; 7]; 7];
+        for row in &mut cliff {
+            row[4..].fill(10.0);
+        }
+        let original = cliff.clone();
+        smooth_slope_heights(&mut cliff, None, 24, 2.0);
+        assert_eq!(cliff, original);
+    }
+}
+
 /// `peaks` delivers OSM summits once the parallel OSM fetch has them. Garden
 /// detail downloads beside the elevation and land cover, on its own thread.
 pub fn generate_ground_data(
@@ -1975,7 +2097,9 @@ fn generate_ground_layers(
             args.body,
             &frame,
             peaks,
+            args.slope_smoothing,
         );
+        ground.fractional_rotation = args.mode.terrain_slopes();
         let mut raised_for = ground.elevation_data.as_ref().and_then(|d| d.raised_for);
         if auto && !ground.elevation_enabled {
             raised_for = (!height.extended)
@@ -2438,6 +2562,7 @@ mod tests {
             origin: (0, 0),
             anchor: None,
             roads_at_grade: None,
+            fractional_rotation: false,
         }
     }
 
@@ -3047,6 +3172,7 @@ pub(crate) mod test_support {
             origin: (0, 0),
             anchor: None,
             roads_at_grade: None,
+            fractional_rotation: false,
         }
     }
 }

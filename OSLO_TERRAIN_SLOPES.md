@@ -26,3 +26,11 @@ world saves. The original Clean Blueprint branch is maintained independently.
 The workflow tests block states, preservation of mapped surfaces and fractional
 height arithmetic, then builds the Windows executable. Actual in-game testing is
 required, particularly at road edges, slopes and tile seams.
+
+## Terrain smoothing
+
+- **Terrain & Nature → Terrain Smoothing Strength:** 0–24, default 8. Start at 8; try 16 or 24 for a stronger effect.
+- CLI: `--slope-smoothing 8`. Zero disables the extra smoothing pass, but retains the fractional rotation fix.
+- The pass uses the floating-point elevation grid before object generation or rotation, preserving linear grades, water and nearby shore cells, and sharp steps. It does not change the horizontal location of roads or building outlines. Their surface heights are derived from the filtered ground, so they still meet the terrain; their blocks remain protected from slope conversion.
+- The rotation now bilinearly samples fractional coordinates and heights in the slopes mode instead of rounding them to whole blocks. This is particularly important at -30.34°.
+- One World CLI projects retain the first generation's smoothing strength (old manifests default to 0). Generate a separate test world before adopting a new strength. The existing GUI One World version restriction still applies. Road surfaces still use whole blocks.

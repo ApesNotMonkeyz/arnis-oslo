@@ -82,6 +82,10 @@ pub struct Args {
     #[arg(long, default_value_t = 1.0, value_parser = parse_height_multiplier)]
     pub height_multiplier: f64,
 
+    /// Extra elevation smoothing passes for Clean Blueprint + Slopes (0 = off).
+    #[arg(long, default_value_t = DEFAULT_SLOPE_SMOOTHING, value_parser = clap::value_parser!(u8).range(0..=24))]
+    pub slope_smoothing: u8,
+
     /// Builds the world flooded: rivers, lakes and the sea stand this many metres above
     /// their usual level, and the low ground connected to them is under water, buildings
     /// filled up to it. 0 is off. Earth only; not in Live.
@@ -1396,6 +1400,9 @@ pub fn validate_scale(scale: f64) -> Result<(), String> {
 }
 
 /// Range of `--height-multiplier`. Past 10 even a gentle hill outgrows vanilla build height.
+pub const DEFAULT_SLOPE_SMOOTHING: u8 = 8;
+pub const MAX_SLOPE_SMOOTHING: u8 = 24;
+
 pub const MIN_HEIGHT_MULTIPLIER: f64 = 0.1;
 pub const MAX_HEIGHT_MULTIPLIER: f64 = 10.0;
 
@@ -1778,6 +1785,7 @@ pub fn apply_body_defaults(args: &mut Args) {
     args.world_type = WorldType::Void;
     args.scale = args.body.world_scale();
     args.mode = GenerationMode::TerrainOnly;
+    args.slope_smoothing = 0;
     args.overture = false;
     args.canopy_height = false;
     args.use_3d = false;
@@ -1823,6 +1831,9 @@ fn apply_mode_defaults(args: &mut Args) {
     {
         eprintln!("Terrain Slopes requires Java 1.21.1; using ordinary Clean Blueprint.");
         args.mode = GenerationMode::CleanBlueprint;
+    }
+    if !args.mode.terrain_slopes() {
+        args.slope_smoothing = 0;
     }
     if args.mode.terrain_slopes() {
         // The optional LOD exporters have vanilla-only palettes. Let Minecraft's
@@ -3337,6 +3348,10 @@ mod tests {
         };
         let layered = parse(&["--mode", "clean-blueprint-slopes", "--mc-version", "1.21.1"]);
         assert!(layered.mode.terrain_slopes() && layered.mode.is_clean_blueprint());
+        assert_eq!(layered.slope_smoothing, DEFAULT_SLOPE_SMOOTHING);
+        assert_eq!(parse(&["--mode", "clean-blueprint-slopes", "--mc-version", "1.21.1", "--slope-smoothing", "0"]).slope_smoothing, 0);
+        assert_eq!(parse(&["--mode", "clean-blueprint", "--mc-version", "1.21.1"]).slope_smoothing, 0);
+        assert!(Args::try_parse_from(["arnis", "--slope-smoothing", "25"]).is_err());
         assert!(layered.mode.is_blueprint() && layered.mode.natural_land_cover());
         assert!(!layered.canopy_height && !layered.scatter.bushes && !layered.scatter.rocks);
         assert!(!layered.voxy_lod && !layered.dh_lod);

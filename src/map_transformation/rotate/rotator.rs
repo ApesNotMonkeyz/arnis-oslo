@@ -366,20 +366,21 @@ fn rotate_ground_data(
     // The unturned column a grid cell samples, relative to the original corner, and whether
     // it lies in the original area. Recomputed where needed rather than kept as a grid.
     let neg_sin_r = -sin_r;
+    let fractional = ground.fractional_rotation();
     let source = |x_idx: usize, z_idx: usize| {
-        let world_x = xzbbox.min_x()
-            + (x_idx as f64 / (new_w - 1).max(1) as f64 * (new_world_w - 1) as f64).round() as i32;
-        let world_z = xzbbox.min_z()
-            + (z_idx as f64 / (new_h - 1).max(1) as f64 * (new_world_h - 1) as f64).round() as i32;
-        let (orig_x, orig_z) =
-            rotate_point(world_x as f64, world_z as f64, cx, cz, neg_sin_r, cos_r);
+        let dx = x_idx as f64 / (new_w - 1).max(1) as f64 * (new_world_w - 1) as f64;
+        let dz = z_idx as f64 / (new_h - 1).max(1) as f64 * (new_world_h - 1) as f64;
+        let world_x = xzbbox.min_x() as f64 + if fractional { dx } else { dx.round() };
+        let world_z = xzbbox.min_z() as f64 + if fractional { dz } else { dz.round() };
+        let (orig_x, orig_z) = rotate_point(world_x, world_z, cx, cz, neg_sin_r, cos_r);
         let rel_x = orig_x.round() as i32 - orig_min_x;
         let rel_z = orig_z.round() as i32 - orig_min_z;
         let inside = rel_x >= 0
             && rel_z >= 0
             && (rel_x as usize) < orig_width
             && (rel_z as usize) < orig_height;
-        (XZPoint::new(rel_x, rel_z), inside)
+        (XZPoint::new(rel_x, rel_z), inside,
+            (orig_x - orig_min_x as f64, orig_z - orig_min_z as f64))
     };
 
     // Read straight from the ground being replaced: a copy of it would double the peak memory
@@ -404,9 +405,10 @@ fn rotate_ground_data(
                 inland: Vec::new(),
             };
             for x_idx in 0..new_w {
-                let (coord, _) = source(x_idx, z_idx);
+                let (coord, _, (fx, fz)) = source(x_idx, z_idx);
                 if elevation_enabled {
-                    row.heights.push(original.level(coord) as f32);
+                    let y = if fractional { original.level_exact_at(fx, fz) } else { original.level(coord) as f64 };
+                    row.heights.push(y as f32);
                 }
                 if has_land_cover {
                     row.cover.push(original.cover_class(coord));
@@ -441,7 +443,7 @@ fn rotate_ground_data(
             .enumerate()
             .for_each(|(z_idx, out)| {
                 for (x_idx, cell) in out.iter_mut().enumerate() {
-                    let (coord, inside) = source(x_idx, z_idx);
+                    let (coord, inside, _) = source(x_idx, z_idx);
                     if inside {
                         *cell = original.survey_raw(coord).unwrap_or([0; 5]);
                     }
@@ -472,6 +474,9 @@ fn rotate_ground_data(
         }
     }
 
+    // Legacy rounded rotation uses Laplacian smoothing (3 iterations). The
+    // fractional mode already filters the DEM before rotation, so it must not
+    // blur again (particularly when the user chose Off).
     // Apply Laplacian smoothing (3 iterations) to reduce jagged edges
     // from coordinate discretization during rotation. Skip cells that are
     // LC_WATER or that touch an LC_WATER neighbor — the water surface was
@@ -485,7 +490,7 @@ fn rotate_ground_data(
             .as_ref()
             .is_some_and(|cover| cover[z][x] == LC_WATER)
     };
-    if elevation_enabled && new_w >= 3 && new_h >= 3 {
+    if !fractional && elevation_enabled && new_w >= 3 && new_h >= 3 {
         let mut above = vec![0f32; new_w];
         let mut here = vec![0f32; new_w];
         for _ in 0..3 {
@@ -884,6 +889,19 @@ mod tests {
         let start = std::time::Instant::now();
         rotate_world(30.0, &mut Vec::new(), &mut xzbbox, &mut ground).unwrap();
         eprintln!("turned {n}x{n} in {:.2}s", start.elapsed().as_secs_f64());
+    }
+
+    #[test]
+    fn clean_blueprint_rotation_preserves_fractional_heights() {
+        let n = 9;
+        let mut ground = Ground::new_elevation_test(vec![vec![10.375; n]; n], n, n);
+        ground.enable_fractional_rotation_for_test();
+        let mut bbox = XZBBox::rect_from_xz_lengths(8.0, 8.0).unwrap();
+        let mut elements = Vec::new();
+        rotate_world(-30.34, &mut elements, &mut bbox, &mut ground).unwrap();
+        assert_eq!(ground.level_exact(XZPoint::new(3, 3)), 10.375);
+        let ramp = Ground::new_elevation_test(vec![vec![10.0, 11.0], vec![10.0, 11.0]], 2, 2);
+        assert_eq!(ramp.level_exact_at(0.375, 0.5), 10.375);
     }
 
     #[test]

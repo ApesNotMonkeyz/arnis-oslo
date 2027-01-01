@@ -68,3 +68,14 @@ for (const key of ['osm', 'fields', 'objects', 'treePack', 'walls']) {
   assert.equal(planet[key], 'reason_earth', key);
 }
 console.log('generation-options: ok');
+
+// Keep the new terrain smoothing control aligned with the CLI range and defaults.
+const smoothing = read('gui/index.html').match(/<input[^>]+id="slope-smoothing-slider"[^>]+>/)?.[0];
+assert.ok(smoothing);
+assert.match(smoothing, /min="0"/);
+assert.match(smoothing, /max="24"/);
+assert.match(smoothing, /value="8"/);
+assert.match(read('args.rs'), /DEFAULT_SLOPE_SMOOTHING: u8 = 8;/);
+assert.match(read('args.rs'), /MAX_SLOPE_SMOOTHING: u8 = 24;/);
+assert.match(read('gui/js/settings-store.js'), /id: 'slope-smoothing-slider'/);
+assert.match(read('gui/js/main.js'), /slopeSmoothing:/);

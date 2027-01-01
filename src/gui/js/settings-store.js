@@ -27,6 +27,7 @@ const SETTINGS = [
   { id: 'use-3d-toggle', kind: 'checkbox', store: OWN },
   { id: 'interior-toggle', kind: 'checkbox', store: OWN },
   { id: 'height-multiplier-slider', kind: 'number', store: OWN },
+  { id: 'slope-smoothing-slider', kind: 'number', store: OWN },
   { id: 'fillground-toggle', kind: 'checkbox', store: OWN },
   { id: 'caves-toggle', kind: 'checkbox', store: OWN },
   { id: 'canopy-height-toggle', kind: 'checkbox', store: OWN },
@@ -165,7 +166,7 @@ const SETTINGS = [
 
 // Only controls that pinControl can replace with a One World's value.
 const WORLD_PINS = new Set([
-  'scale-value-slider', 'height-multiplier-slider', 'disable-height-limit-toggle', 'aws-only-elevation-toggle',
+  'scale-value-slider', 'height-multiplier-slider', 'slope-smoothing-slider', 'disable-height-limit-toggle', 'aws-only-elevation-toggle',
   'meld-ground-level-input', 'generation-mode-select', 'map-item-toggle', 'meld-world-border-toggle',
 ]);
 

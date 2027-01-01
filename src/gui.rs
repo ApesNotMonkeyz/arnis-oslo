@@ -410,6 +410,8 @@ struct LiveStartOptions {
     spawn_point: Option<(f64, f64)>,
     world_scale: f64,
     height_multiplier: f64,
+    #[serde(default)]
+    slope_smoothing: Option<u8>,
     /// Only a world this session creates takes it; an existing one keeps its own.
     #[serde(default)]
     ground_level: Option<i32>,
@@ -510,6 +512,7 @@ fn gui_live_start(options: LiveStartOptions) -> Result<(), String> {
         format!("--world-name={world_name}"),
         format!("--scale={}", options.world_scale),
         format!("--height-multiplier={}", options.height_multiplier),
+        format!("--slope-smoothing={}", options.slope_smoothing.unwrap_or(crate::args::DEFAULT_SLOPE_SMOOTHING)),
     ];
     if let Some(b) = bbox {
         argv.push(format!(
@@ -1862,6 +1865,7 @@ struct OneWorldInfo {
     area_count: usize,
     scale: Option<f64>,
     height_multiplier: Option<f64>,
+    slope_smoothing: Option<u8>,
     ground_level: Option<i32>,
     terrain: Option<bool>,
     disable_height_limit: Option<bool>,
@@ -2022,6 +2026,7 @@ fn one_world_info_of(
         area_count: manifest.as_ref().map(|m| m.areas.len()).unwrap_or(0),
         scale: manifest.as_ref().map(|m| m.scale),
         height_multiplier: manifest.as_ref().map(|m| m.height_multiplier),
+        slope_smoothing: manifest.as_ref().map(|m| m.slope_smoothing),
         ground_level: manifest.as_ref().map(|m| m.ground_level),
         terrain: manifest.as_ref().map(|m| m.terrain),
         disable_height_limit: manifest.as_ref().map(|m| m.disable_height_limit),
@@ -2603,6 +2608,7 @@ fn piece_argv(args: &Args, world_path: &Path, flags: &[String]) -> Vec<std::ffi:
         format!("--downloader={}", args.downloader),
         format!("--scale={}", args.scale),
         format!("--height-multiplier={}", args.height_multiplier),
+        format!("--slope-smoothing={}", args.slope_smoothing),
         format!("--body={}", name(&args.body)),
         format!("--projection={}", args.projection),
         format!("--ground-level={}", args.ground_level),
@@ -3019,6 +3025,7 @@ fn gui_start_generation(
     hytale_save_path: String,
     world_scale: f64,
     height_multiplier: f64,
+    slope_smoothing: Option<u8>,
     // Metres; missing reads as off.
     flood_level: Option<f64>,
     ground_level: i32,
@@ -3219,6 +3226,12 @@ fn gui_start_generation(
         }
     }
     if let Err(e) = crate::args::validate_height_multiplier(height_multiplier) {
+        emit_gui_error(&e);
+        return Err(e);
+    }
+    let slope_smoothing = slope_smoothing.unwrap_or(crate::args::DEFAULT_SLOPE_SMOOTHING);
+    if slope_smoothing > crate::args::MAX_SLOPE_SMOOTHING {
+        let e = "Terrain smoothing strength must be between 0 and 24.".to_string();
         emit_gui_error(&e);
         return Err(e);
     }
@@ -3424,6 +3437,7 @@ fn gui_start_generation(
                 downloader: "requests".to_string(),
                 scale: world_scale,
                 height_multiplier,
+                slope_smoothing,
                 flood_level,
                 projection: crate::projection::ProjectionKind::Local,
                 world_name: None,
