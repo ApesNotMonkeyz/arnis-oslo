@@ -2181,7 +2181,7 @@ mod terrain_slopes_tests {
             }
         }
         // Actual water, even if the DEM doesn't mark it.
-        editor.set_block_absolute(WATER, 6, 6, Some(&[GRASS_BLOCK]), None);
+        editor.set_block_absolute(WATER, 6, 0, 6, Some(&[GRASS_BLOCK]), None);
         for (x, z) in [(1, 1), (3, 3), (5, 2), (5, 6)] {
             place_terrain_slope(
                 &mut editor, &ground, XZPoint::new(x, z), x, z, 0,
